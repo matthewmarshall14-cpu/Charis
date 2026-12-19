@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Charis</title>
+<meta name="claude:search" content="A Bible reading app laid out like a printed book: one page on a phone's narrow screen and a two-page spread on a wide or unfolded screen, with an animated page turn. Readers pick a book, chapter and verse from a coloured grid, switch translations, and highlight verses, write notes and set bookmarks.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141414" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header id="top">
+  <button class="icon" id="libBtn" aria-label="Bookmarks, notes and highlights">
+    <svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></svg>
+  </button>
+  <button id="refBtn" aria-label="Choose book and chapter"><span id="refText">Loading…</span>
+    <svg viewBox="0 0 24 24" class="chev"><path d="M7 10l5 5 5-5"/></svg></button>
+  <button id="transBtn" aria-label="Choose translation">KJV</button>
+  <span class="grow"></span>
+  <button class="icon" id="searchBtn" aria-label="Search">
+    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+  </button>
+  <button class="icon" id="setBtn" aria-label="Settings">
+    <svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+  </button>
+</header>
+
+<main id="stage" aria-live="polite">
+  <div id="book"></div>
+  <div id="loading">Opening the Bible…<span id="loadPct"></span></div>
+</main>
+
+<footer id="bottom">
+  <button class="icon" id="prevBtn" aria-label="Previous page"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <div id="progress"><div id="pageInfo"></div><div id="bar"><i></i></div></div>
+  <button class="icon" id="nextBtn" aria-label="Next page"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+</footer>
+
+<!-- Actions for selected verses -->
+<div id="verseBar" hidden>
+  <div class="vb-ref" id="vbRef"></div>
+  <div class="swatches" id="swatches"></div>
+  <div class="vb-actions">
+    <button id="vbNote">Note</button>
+    <button id="vbMark">Bookmark</button>
+    <button id="vbCopy">Copy</button>
+    <button id="vbClear" class="quiet">Done</button>
+  </div>
+</div>
+
+<!-- Book / chapter / verse picker -->
+<section class="sheet" id="nav" hidden aria-label="Go to">
+  <div class="sheet-head">
+    <button class="icon" id="navBack" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <h2 id="navTitle">Books</h2>
+    <button id="navGo" class="pill" hidden>Start of chapter</button>
+    <button class="icon" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div class="sheet-body" id="navBody"></div>
+</section>
+
+<section class="sheet" id="trans" hidden aria-label="Translations">
+  <div class="sheet-head"><h2>Translation</h2><button class="icon" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sheet-body" id="transBody"></div>
+</section>
+
+<section class="sheet" id="lib" hidden aria-label="Library">
+  <div class="sheet-head"><h2>Library</h2><button class="icon" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="tabs" id="libTabs">
+    <button data-tab="bm" class="on">Bookmarks</button><button data-tab="notes">Notes</button><button data-tab="hl">Highlights</button>
+  </div>
+  <div class="sheet-body" id="libBody"></div>
+</section>
+
+<section class="sheet" id="search" hidden aria-label="Search">
+  <div class="sheet-head"><h2>Search</h2><button class="icon" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <form id="searchForm">
+    <input id="q" type="search" placeholder="Words or a reference, e.g. love one another or John 3:16" autocomplete="off">
+    <select id="scope" aria-label="Where to search">
+      <option value="all">Whole Bible</option><option value="ot">Old Testament</option>
+      <option value="nt">New Testament</option><option value="book">This book</option>
+    </select>
+  </form>
+  <div class="sheet-body" id="searchBody"></div>
+</section>
+
+<section class="sheet" id="settings" hidden aria-label="Settings">
+  <div class="sheet-head"><h2>Settings</h2><button class="icon" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sheet-body" id="setBody">
+    <h3>Reading</h3>
+    <label class="row">Theme
+      <select id="sTheme"><option value="auto">Match phone</option><option value="light">Light</option><option value="paper">Paper</option><option value="dark">Dark</option></select></label>
+    <label class="row">Text size <input id="sSize" type="range" min="14" max="28" step="1"></label>
+    <label class="row">Line spacing <input id="sLead" type="range" min="1.4" max="2.1" step="0.05"></label>
+    <label class="row">Typeface
+      <select id="sFont"><option value="serif">Book serif</option><option value="sans">Clean sans</option></select></label>
+    <label class="row">Verses
+      <select id="sFlow"><option value="lines">Each verse on its own line</option><option value="para">Flowing paragraph</option></select></label>
+    <h3>Pages</h3>
+    <label class="row">Layout
+      <select id="sLayout"><option value="auto">Automatic (two pages when unfolded)</option><option value="single">Always one page</option><option value="spread">Always two pages</option></select></label>
+    <label class="row">Page turn
+      <select id="sTurn"><option value="curl">Turning page</option><option value="slide">Slide</option><option value="none">Instant</option></select></label>
+    <h3>Online translations</h3>
+    <p class="hint">ESV, NLT and NIV are copyrighted, so the app loads them from each publisher's service with your own free key. Keys stay on this device.</p>
+    <label class="row col">ESV key, from api.esv.org
+      <input id="kEsv" type="password" autocomplete="off" spellcheck="false" placeholder="Paste ESV API token"></label>
+    <label class="row col">NLT key, from api.nlt.to
+      <input id="kNlt" type="password" autocomplete="off" spellcheck="false" placeholder="Paste NLT API key"></label>
+    <label class="row col">API.Bible key, from scripture.api.bible (NIV, NLT and more)
+      <input id="kAb" type="password" autocomplete="off" spellcheck="false" placeholder="Paste API.Bible key"></label>
+    <button id="abList" class="pill">Find translations for my API.Bible key</button>
+    <div id="abResults"></div>
+    <h3>Your data</h3>
+    <p class="hint">Highlights, notes and bookmarks are saved on this device. Copy them to keep a backup, or paste a backup to restore it.</p>
+    <div class="btns"><button id="exportBtn" class="pill">Copy backup</button><button id="importBtn" class="pill">Restore from backup</button></div>
+    <textarea id="importText" rows="4" hidden placeholder="Paste a backup here, then press Restore again"></textarea>
+    <p class="hint" id="aboutText"></p>
+  </div>
+</section>
+
+<!-- Note editor -->
+<div id="noteDlg" hidden role="dialog" aria-label="Note">
+  <div class="card">
+    <h2 id="noteRef"></h2>
+    <textarea id="noteText" rows="7" placeholder="Write a note on this verse…"></textarea>
+    <div class="btns"><button id="noteDel" class="quiet">Delete</button><span class="grow"></span><button id="noteCancel" class="quiet">Cancel</button><button id="noteSave" class="pill solid">Save</button></div>
+  </div>
+</div>
+
+<div id="toast" role="status"></div>
+<div id="scrim" hidden></div>
+<div id="measure" aria-hidden="true"></div>
+
+<script src="books.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,781 @@
+{
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+
+/* ================= Storage ================= */
+const PREFIX = 'folio.';
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(PREFIX + k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(PREFIX + k, JSON.stringify(v)); } catch {} },
+};
+
+const DEFAULTS = { theme: 'auto', size: 19, lead: 1.7, font: 'serif', flow: 'lines', layout: 'auto', turn: 'curl',
+  keys: { esv: '', nlt: '', ab: '' }, abBibles: [] };
+const S = {
+  set: Object.assign({}, DEFAULTS, store.get('settings', {})),
+  ann: Object.assign({ hl: {}, notes: {}, bm: {} }, store.get('ann', {})),
+  pos: Object.assign({ t: 'bsb', b: 42, c: 3, v: 1 }, store.get('pos', {})),
+  hist: store.get('hist', []),
+};
+S.set.keys = Object.assign({}, DEFAULTS.keys, S.set.keys);
+const saveSet = () => store.set('settings', S.set);
+const saveAnn = () => store.set('ann', S.ann);
+
+/* ================= Translations ================= */
+const ATTRIB = {
+  esv: 'Scripture quotations are from the ESV® Bible (The Holy Bible, English Standard Version®), © 2001 by Crossway, a publishing ministry of Good News Publishers. Used by permission. All rights reserved.',
+  nlt: 'Scripture quotations are taken from the Holy Bible, New Living Translation, copyright © 1996, 2004, 2015 by Tyndale House Foundation. Used by permission of Tyndale House Publishers, Carol Stream, Illinois 60188. All rights reserved.',
+};
+// API.Bible ids for the licensed translations it carries.
+const AB_IDS = { NIV: '78a9f6124f344018-01', NLT: 'd6e14a625393b4da-01' };
+function translations() {
+  const list = [
+    { id: 'bsb', abbr: 'BSB', name: 'Berean Standard Bible', note: 'Modern English · offline', local: 'data/bsb.json' },
+    { id: 'kjv', abbr: 'KJV', name: 'King James Version', note: '1769 · offline', local: 'data/kjv.json' },
+    { id: 'asv', abbr: 'ASV', name: 'American Standard Version', note: '1901 · offline', local: 'data/asv.json' },
+    { id: 'esv', abbr: 'ESV', name: 'English Standard Version', note: 'Online · free key from Crossway', key: 'esv' },
+  ];
+  const ab = !!S.set.keys.ab;
+  // NLT: Tyndale's own service with an NLT key, otherwise through an API.Bible key.
+  if (S.set.keys.nlt || !ab) list.push({ id: 'nlt', abbr: 'NLT', name: 'New Living Translation', note: 'Online · free key from Tyndale or API.Bible', key: 'nlt' });
+  else list.push({ id: 'ab:' + AB_IDS.NLT, abbr: 'NLT', name: 'New Living Translation', note: 'Online · API.Bible', key: 'ab' });
+  if (ab) list.push({ id: 'ab:' + AB_IDS.NIV, abbr: 'NIV', name: 'New International Version', note: 'Online · API.Bible', key: 'ab' });
+  else list.push({ id: 'niv-help', abbr: 'NIV', name: 'New International Version', note: 'Online · add an API.Bible key in Settings', key: 'ab', help: true });
+  for (const b of S.set.abBibles) if (!list.some(t => t.id === 'ab:' + b.id)) list.push({ id: 'ab:' + b.id, abbr: b.abbr, name: b.name, note: 'Online · API.Bible', key: 'ab' });
+  return list;
+}
+const trInfo = id => translations().find(t => t.id === id) || translations()[0];
+
+const localText = {};      // id -> [book][chapter][verse]
+const localLoading = {};
+function loadLocal(tr) {
+  if (localText[tr.id]) return Promise.resolve(localText[tr.id]);
+  if (localLoading[tr.id]) return localLoading[tr.id];
+  return (localLoading[tr.id] = (async () => {
+    const res = await fetch(tr.local);
+    if (!res.ok) throw new Error('Could not load ' + tr.abbr);
+    let data;
+    if (res.body && res.body.getReader) {
+      const reader = res.body.getReader(); const parts = []; let got = 0;
+      for (;;) {
+        const { done, value } = await reader.read(); if (done) break;
+        parts.push(value); got += value.length;
+        $('loadPct').textContent = (got / 1048576).toFixed(1) + ' MB';
+      }
+      const all = new Uint8Array(got); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
+      data = JSON.parse(new TextDecoder().decode(all));
+    } else data = await res.json();
+    localText[tr.id] = data;
+    return data;
+  })().finally(() => { delete localLoading[tr.id]; }));
+}
+
+const onlineCache = new Map(); // "t|b|c" -> {verses, attrib}
+const AB_HOSTS = ['https://rest.api.bible/v1', 'https://api.scripture.api.bible/v1'];
+async function abFetch(path, key) {
+  let lastErr;
+  for (const h of AB_HOSTS) {
+    try {
+      const r = await fetch(h + path, { headers: { 'api-key': key } });
+      if (r.status === 401 || r.status === 403) throw Object.assign(new Error('API.Bible did not accept the key, or the key does not include this translation.'), { fatal: true });
+      if (!r.ok) throw new Error('API.Bible answered ' + r.status);
+      return await r.json();
+    } catch (e) { lastErr = e; if (e.fatal) break; }
+  }
+  throw lastErr;
+}
+function parseBracketed(text) {
+  const parts = text.split(/\[(\d+)\]/); const out = [];
+  for (let i = 1; i < parts.length; i += 2) out[+parts[i] - 1] = parts[i + 1].replace(/\s+/g, ' ').trim();
+  for (let i = 0; i < out.length; i++) if (out[i] == null) out[i] = '';
+  return out;
+}
+async function fetchOnline(tr, b, c) {
+  const k = `${tr.id}|${b}|${c}`;
+  if (onlineCache.has(k)) return onlineCache.get(k);
+  const bk = BOOKS[b]; const key = S.set.keys[tr.key];
+  if (!key) throw Object.assign(new Error(`Add your free ${tr.key === 'ab' ? 'API.Bible' : tr.abbr} key in Settings to read the ${tr.abbr}.`), { needKey: true });
+  let verses, attrib;
+  if (tr.id === 'esv') {
+    const q = new URLSearchParams({ q: `${bk.name} ${c}`, 'include-passage-references': 'false', 'include-verse-numbers': 'true',
+      'include-first-verse-numbers': 'true', 'include-footnotes': 'false', 'include-footnote-body': 'false', 'include-headings': 'false',
+      'include-short-copyright': 'false', 'include-selahs': 'true', 'indent-paragraphs': '0', 'indent-poetry': 'false', 'indent-declares': '0', 'indent-psalm-doxology': '0' });
+    const r = await fetch('https://api.esv.org/v3/passage/text/?' + q, { headers: { Authorization: 'Token ' + key } });
+    if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? 'The ESV service did not accept your key.' : 'The ESV service answered ' + r.status);
+    const j = await r.json(); verses = parseBracketed((j.passages || [''])[0]); attrib = ATTRIB.esv;
+  } else if (tr.id === 'nlt') {
+    const q = new URLSearchParams({ ref: `${bk.name.replace(/ /g, '')}.${c}`, version: 'NLT', key });
+    const r = await fetch('https://api.nlt.to/api/passages?' + q);
+    if (!r.ok) throw new Error('The NLT service answered ' + r.status);
+    const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+    doc.querySelectorAll('.tn,.tn-ref,a.a-tn,h2,h3,.subhead,.chapter-number,.sp').forEach(e => e.remove());
+    verses = [];
+    doc.querySelectorAll('verse_export').forEach(el => {
+      const vn = +el.getAttribute('vn'); el.querySelectorAll('.vn').forEach(e => e.remove());
+      if (vn) verses[vn - 1] = el.textContent.replace(/\s+/g, ' ').trim();
+    });
+    for (let i = 0; i < verses.length; i++) if (verses[i] == null) verses[i] = '';
+    if (!verses.length) throw new Error('The NLT service returned no verses. Check your key.');
+    attrib = ATTRIB.nlt;
+  } else {
+    const id = tr.id.slice(3);
+    const j = await abFetch(`/bibles/${encodeURIComponent(id)}/chapters/${bk.code}.${c}?content-type=text&include-notes=false&include-titles=false&include-chapter-numbers=false&include-verse-numbers=true&include-verse-spans=false`, key);
+    verses = parseBracketed(j.data.content || ''); attrib = j.data.copyright || '';
+  }
+  const v = { verses, attrib };
+  onlineCache.set(k, v);
+  return v;
+}
+
+/** Text of a chapter if already available, otherwise undefined. */
+function peekText(t, b, c) {
+  const tr = trInfo(t);
+  if (tr.local) { const d = localText[tr.id]; return d && { verses: d[b][c - 1] || [], attrib: '' }; }
+  return onlineCache.get(`${tr.id}|${b}|${c}`);
+}
+async function getText(t, b, c) {
+  const tr = trInfo(t);
+  if (tr.local) { const d = await loadLocal(tr); return { verses: d[b][c - 1] || [], attrib: '' }; }
+  return fetchOnline(tr, b, c);
+}
+
+/* ================= Layout ================= */
+const stage = $('stage'), bookEl = $('book'), measure = $('measure');
+let L = null;
+function computeLayout() {
+  const W = stage.clientWidth, H = stage.clientHeight;
+  const spread = S.set.layout === 'spread' || (S.set.layout === 'auto' && W >= 640 && W > H * 0.72);
+  const m = spread ? clamp(Math.round(W * 0.025), 10, 28) : 0;
+  let pw, ph = H - 2 * m, rects;
+  if (spread) {
+    pw = Math.min(Math.floor((W - 2 * m) / 2), 640);
+    const x = Math.round(W / 2);
+    rects = { left: { x: x - pw, y: m, w: pw, h: ph }, right: { x, y: m, w: pw, h: ph } };
+  } else {
+    pw = Math.min(W, 720);
+    rects = { single: { x: Math.round((W - pw) / 2), y: 0, w: pw, h: ph } };
+  }
+  const padX = Math.round(clamp(pw * 0.075, 20, 52));
+  const padTop = 46, padBot = 42;
+  const cw = pw - 2 * padX, ch = Math.max(120, ph - padTop - padBot);
+  return { W, H, spread, pw, ph, rects, padX, padTop, padBot, cw, ch, gap: 2 * padX,
+    sig: [W, H, spread, S.set.size, S.set.lead, S.set.font, S.set.flow].join() };
+}
+
+/* ================= Chapters → pages ================= */
+const ICON_NOTE = '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>';
+const ICON_BM = '<svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></svg>';
+function chapterHTML(t, b, c, txt) {
+  const bk = BOOKS[b];
+  let h = `<div class="ch-head"><span class="bk">${esc(bk.name)} ${c}</span></div>`;
+  const spans = txt.verses.map((tx, i) => {
+    if (!tx) return '';
+    const v = i + 1, k = `${b}.${c}.${v}`, hl = S.ann.hl[k];
+    const mk = (S.ann.notes[k] ? `<span class="mk" data-note="${k}">${ICON_NOTE}</span>` : '') + (S.ann.bm[k] ? `<span class="mk bm">${ICON_BM}</span>` : '');
+    return `<span class="v${hl ? ' hl-' + hl.c : ''}" data-v="${v}"><sup>${v}</sup>${esc(tx)}${mk}</span>${S.set.flow === 'para' ? ' ' : ''}`;
+  }).join('');
+  h += S.set.flow === 'para' ? `<p>${spans}</p>` : spans;
+  if (txt.attrib) h += `<div class="attrib">${esc(txt.attrib)}</div>`;
+  return h;
+}
+function errorHTML(t, b, c, err) {
+  const tr = trInfo(t);
+  const offline = !err.needKey && (err instanceof TypeError);
+  const msg = offline
+    ? `This page could not reach the ${esc(tr.abbr)} service. Check your connection. Inside a Claude preview, online translations are blocked; they work once the app is installed on your phone.`
+    : esc(err.message || String(err));
+  return `<div class="ch-head"><span class="bk">${esc(BOOKS[b].name)} ${c}</span></div>
+    <div class="err"><b>${esc(tr.abbr)} isn't available right now</b>${msg}
+    <p><button class="pill" data-act="settings">Open settings</button> <button class="pill" data-act="bsb">Read in BSB</button></p></div>`;
+}
+
+const flowStyle = () => `width:${L.cw}px;height:${L.ch}px;column-width:${L.cw}px;column-gap:${L.gap}px`;
+const flowClass = () => 'flow' + (S.set.flow === 'lines' ? ' lines' : '');
+let chapCache = new Map(); // key -> chapter object (valid for current L.sig)
+
+function buildChapter(t, b, c, txt, err) {
+  const html = err ? errorHTML(t, b, c, err) : chapterHTML(t, b, c, txt);
+  measure.innerHTML = `<div class="${flowClass()}" style="${flowStyle()}">${html}</div>`;
+  const f = measure.firstChild, step = L.cw + L.gap;
+  const n = Math.max(1, Math.round((f.scrollWidth + L.gap) / step));
+  const left0 = f.getBoundingClientRect().left, vpage = {};
+  f.querySelectorAll('.v').forEach(s => {
+    const r = s.getClientRects()[0]; if (r) vpage[s.dataset.v] = clamp(Math.floor((r.left - left0 + 2) / step), 0, n - 1);
+  });
+  measure.innerHTML = '';
+  const C = { key: `${t}|${b}|${c}`, t, b, c, html, n, vpage, err: !!err, count: txt ? txt.verses.length : 0 };
+  if (!err) chapCache.set(C.key, C);
+  return C;
+}
+function peekChapter(t, b, c) {
+  const k = `${t}|${b}|${c}`;
+  if (chapCache.has(k)) return chapCache.get(k);
+  const txt = peekText(t, b, c);
+  return txt ? buildChapter(t, b, c, txt) : null;
+}
+async function loadChapter(t, b, c) {
+  const C = peekChapter(t, b, c); if (C) return C;
+  try { const txt = await getText(t, b, c); return chapCache.get(`${t}|${b}|${c}`) || buildChapter(t, b, c, txt); }
+  catch (e) { return buildChapter(t, b, c, null, e); }
+}
+const lastStart = C => L.spread ? (C.n - 1) - ((C.n - 1) % 2) : C.n - 1;
+const startFor = (C, v) => { const p = C.vpage[v] ?? 0; return L.spread ? p - (p % 2) : p; };
+function firstVerse(C, s) {
+  let best = null;
+  for (const [v, p] of Object.entries(C.vpage)) if (p >= s && (best === null || +v < best)) best = +v;
+  return best || 1;
+}
+
+/* ================= Views ================= */
+let view = null; // {C, s}
+const neighbour = (b, c, dir) => {
+  if (dir > 0) { if (c < BOOKS[b].chapters) return [b, c + 1]; return b < 65 ? [b + 1, 1] : null; }
+  if (c > 1) return [b, c - 1]; return b > 0 ? [b - 1, BOOKS[b - 1].chapters] : null;
+};
+/** Where a turn in direction dir leads: {t,b,c,s} with s=-1 meaning "last spread". */
+function targetOf(v, dir) {
+  const step = L.spread ? 2 : 1;
+  const s = v.s + dir * step;
+  if (s >= 0 && s < v.C.n) return { t: v.C.t, b: v.C.b, c: v.C.c, s };
+  const nb = neighbour(v.C.b, v.C.c, dir); if (!nb) return null;
+  return { t: v.C.t, b: nb[0], c: nb[1], s: dir > 0 ? 0 : -1 };
+}
+function resolve(tg, C) { return { C, s: tg.s === -1 ? lastStart(C) : tg.s }; }
+function peekTarget(dir) {
+  const tg = targetOf(view, dir); if (!tg) return null;
+  if (tg.b === view.C.b && tg.c === view.C.c) return { C: view.C, s: tg.s };
+  const C = peekChapter(tg.t, tg.b, tg.c);
+  return C ? resolve(tg, C) : undefined; // undefined = exists but not loaded
+}
+
+/* ---------- page elements ---------- */
+function pageEl(C, p, side, rect) {
+  const el = document.createElement('div');
+  const blank = !C || p >= C.n;
+  el.className = 'page ' + side + (blank ? ' blank' : '');
+  if (rect) Object.assign(el.style, { left: rect.x + 'px', top: rect.y + 'px', width: rect.w + 'px', height: rect.h + 'px' });
+  if (blank) { el.innerHTML = `<div class="win" style="inset:0"></div>`; return el; }
+  const bk = BOOKS[C.b], tr = trInfo(C.t);
+  const run = side === 'left' ? `<span>${esc(tr.abbr)}</span><span>${esc(bk.name)} ${C.c}</span>` : `<span>${esc(bk.name)} ${C.c}</span><span>${esc(tr.abbr)}</span>`;
+  el.innerHTML = `<div class="run top" style="padding:0 ${L.padX}px">${run}</div>
+    <div class="win" style="left:${L.padX}px;top:${L.padTop}px;width:${L.cw}px;height:${L.ch}px">
+      <div class="${flowClass()}" style="${flowStyle()};transform:translateX(${-p * (L.cw + L.gap)}px)">${C.html}</div></div>
+    <div class="run bot">${p + 1} / ${C.n}</div>`;
+  return el;
+}
+function spreadPages(v) {
+  if (L.spread) return [pageEl(v.C, v.s, 'left', L.rects.left), pageEl(v.C, v.s + 1, 'right', L.rects.right)];
+  return [pageEl(v.C, v.s, 'single', L.rects.single)];
+}
+
+function render() {
+  bookEl.className = L.spread ? 'spread' : 'single';
+  bookEl.replaceChildren(...spreadPages(view));
+  applySel();
+  const C = view.C, bk = BOOKS[C.b], tr = trInfo(C.t);
+  $('refText').textContent = `${bk.name} ${C.c}`;
+  $('transBtn').textContent = tr.abbr;
+  const last = L.spread ? Math.min(view.s + 2, C.n) : view.s + 1;
+  $('pageInfo').textContent = L.spread && view.s + 1 < C.n ? `Pages ${view.s + 1}–${last} of ${C.n}` : `Page ${view.s + 1} of ${C.n}`;
+  $('bar').firstChild.style.width = ((CH_OFF[C.b] + C.c - 1 + (view.s + 1) / C.n) / TOTAL_CH * 100).toFixed(2) + '%';
+  $('loading').hidden = true;
+  S.pos = { t: C.t, b: C.b, c: C.c, v: firstVerse(C, view.s) };
+  store.set('pos', S.pos);
+  document.title = `${bk.name} ${C.c} · Charis`;
+}
+const CH_OFF = []; let TOTAL_CH = 0;
+BOOKS.forEach((b, i) => { CH_OFF[i] = TOTAL_CH; TOTAL_CH += b.chapters; });
+
+function prefetch() {
+  for (const dir of [1, -1]) {
+    const nb = neighbour(view.C.b, view.C.c, dir);
+    if (nb) loadChapter(view.C.t, nb[0], nb[1]);
+  }
+}
+
+/* ================= Page turning ================= */
+let busy = false;
+const ease = p => p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+function tween(from, to, ms, fn) {
+  return new Promise(res => {
+    if (reduced.matches || ms <= 0) { fn(to); return res(); }
+    const t0 = performance.now();
+    const tick = now => { const k = clamp((now - t0) / ms); fn(from + (to - from) * ease(k)); k < 1 ? requestAnimationFrame(tick) : res(); };
+    requestAnimationFrame(tick);
+  });
+}
+
+/** Builds the animated scene for a turn from view v to view v2; returns {set(p), dur}. */
+function makeScene(v, v2, dir) {
+  const mode = reduced.matches ? 'none' : S.set.turn;
+  if (mode === 'none') return { set() {}, dur: 0 };
+  if (mode === 'slide') {
+    const a = document.createElement('div'), b = document.createElement('div');
+    a.className = b.className = 'slide-wrap';
+    a.append(...spreadPages(v)); b.append(...spreadPages(v2));
+    bookEl.replaceChildren(a, b);
+    const W = L.W;
+    return { dur: 320, set(p) { a.style.transform = `translateX(${-dir * p * W}px)`; b.style.transform = `translateX(${dir * (1 - p) * W}px)`; } };
+  }
+  // Turning leaf
+  const leaf = document.createElement('div'); leaf.className = 'leaf';
+  let base, rect, front, back, a0, a1, origin;
+  if (L.spread) {
+    if (dir > 0) {
+      base = [pageEl(v.C, v.s, 'left', L.rects.left), pageEl(v2.C, v2.s + 1, 'right', L.rects.right)];
+      rect = L.rects.right; front = pageEl(v.C, v.s + 1, 'right front'); back = pageEl(v2.C, v2.s, 'left back');
+      a0 = 0; a1 = -180; origin = 'left center';
+    } else {
+      base = [pageEl(v2.C, v2.s, 'left', L.rects.left), pageEl(v.C, v.s + 1, 'right', L.rects.right)];
+      rect = L.rects.left; front = pageEl(v.C, v.s, 'left front'); back = pageEl(v2.C, v2.s + 1, 'right back');
+      a0 = 0; a1 = 180; origin = 'right center'; leaf.classList.add('from-left');
+    }
+  } else {
+    rect = L.rects.single; origin = 'left center';
+    if (dir > 0) { base = [pageEl(v2.C, v2.s, 'single', rect)]; front = pageEl(v.C, v.s, 'single front'); a0 = 0; a1 = -180; }
+    else { base = [pageEl(v.C, v.s, 'single', rect)]; front = pageEl(v2.C, v2.s, 'single front'); a0 = -180; a1 = 0; }
+    back = pageEl(null, 0, 'single back');
+  }
+  Object.assign(leaf.style, { left: rect.x + 'px', top: rect.y + 'px', width: rect.w + 'px', height: rect.h + 'px', transformOrigin: origin });
+  const gf = document.createElement('div'), gb = document.createElement('div');
+  gf.className = gb.className = 'gloss'; front.append(gf); back.append(gb);
+  leaf.append(front, back);
+  bookEl.replaceChildren(...base, leaf);
+  return {
+    dur: L.spread ? 620 : 520,
+    set(p) {
+      const a = a0 + (a1 - a0) * p, s = Math.abs(Math.sin(a * Math.PI / 180));
+      leaf.style.transform = `rotateY(${a}deg)`;
+      gf.style.opacity = gb.style.opacity = (s * 0.9).toFixed(3);
+      const sh = `0 0 ${Math.round(8 + 30 * s)}px rgba(0,0,0,${(0.08 + 0.22 * s).toFixed(2)})`;
+      front.style.boxShadow = back.style.boxShadow = sh;
+    },
+  };
+}
+
+async function turn(dir) {
+  if (busy || !view) return;
+  clearSel();
+  let v2 = peekTarget(dir);
+  if (v2 === null) return toast(dir > 0 ? 'End of Revelation' : 'Start of Genesis');
+  busy = true;
+  if (v2 === undefined) { const tg = targetOf(view, dir); v2 = resolve(tg, await loadChapter(tg.t, tg.b, tg.c)); }
+  const sc = makeScene(view, v2, dir);
+  sc.set(0);
+  await tween(0, 1, sc.dur, p => sc.set(p));
+  commit(v2);
+}
+function commit(v2) { view = v2; busy = false; render(); prefetch(); }
+
+/* ---------- gestures ---------- */
+let pd = null;
+stage.addEventListener('pointerdown', e => {
+  if (e.button > 0 || busy || !view) return;
+  pd = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId, moved: false };
+});
+stage.addEventListener('pointermove', e => {
+  if (!pd || e.pointerId !== pd.id) return;
+  const dx = e.clientX - pd.x, dy = e.clientY - pd.y;
+  if (Math.hypot(dx, dy) > 10) pd.moved = true;
+  if (!pd.scene && !pd.dead && pd.moved) {
+    if (Math.abs(dx) > Math.abs(dy) * 1.2) {
+      const dir = dx < 0 ? 1 : -1; pd.dir = dir;
+      const v2 = peekTarget(dir);
+      if (v2 && (S.set.turn !== 'none' && !reduced.matches)) {
+        clearSel(); busy = true;
+        pd.v2 = v2; pd.scene = makeScene(view, v2, dir); pd.scene.set(0);
+        try { stage.setPointerCapture(e.pointerId); } catch {}
+      } else pd.dead = true;
+    } else pd.dead = true;
+  }
+  if (pd.scene) {
+    const dist = (L.spread ? L.pw : L.pw * 0.85);
+    pd.p = clamp(-dx * pd.dir / dist); pd.scene.set(pd.p);
+    pd.vx = dx / Math.max(1, performance.now() - pd.t);
+  }
+});
+async function endPointer(e, cancelled) {
+  if (!pd || e.pointerId !== pd.id) return;
+  const g = pd; pd = null;
+  const dx = e.clientX - g.x;
+  if (g.scene) {
+    const p = g.p || 0, flick = Math.abs(dx) > 30 && Math.abs(dx) / (performance.now() - g.t) > 0.45;
+    const done = !cancelled && (p > 0.28 || flick);
+    await tween(p, done ? 1 : 0, g.scene.dur * (done ? 1 - p : p) + 60, q => g.scene.set(q));
+    if (done) commit(g.v2); else { busy = false; render(); }
+    return;
+  }
+  if (cancelled) return;
+  if (g.moved) { if (g.dir && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(e.clientY - g.y)) turn(g.dir); return; }
+  tap(e);
+}
+stage.addEventListener('pointerup', e => endPointer(e, false));
+stage.addEventListener('pointercancel', e => endPointer(e, true));
+
+function tap(e) {
+  const act = e.target.closest('[data-act]');
+  if (act) { if (act.dataset.act === 'settings') openSheet('settings'); else setTranslation('bsb'); return; }
+  const pageNode = e.target.closest('.page');
+  if (pageNode) {
+    const r = pageNode.getBoundingClientRect(), x = (e.clientX - r.left) / r.width;
+    const edge = L.spread ? (pageNode.classList.contains('left') ? x < 0.1 : x > 0.9) : (x < 0.1 || x > 0.9);
+    if (edge) return turn(x < 0.5 ? -1 : 1);
+  }
+  const note = e.target.closest('.mk[data-note]');
+  if (note) { const [, , v] = note.dataset.note.split('.'); S.sel = new Set([+v]); applySel(); return openNote(); }
+  const vs = e.target.closest('.v');
+  if (vs) { toggleSel(+vs.dataset.v); return; }
+  if (S.sel.size) clearSel();
+}
+
+$('prevBtn').onclick = () => turn(-1);
+$('nextBtn').onclick = () => turn(1);
+document.addEventListener('keydown', e => {
+  if (e.target.matches('input,textarea,select')) return;
+  if (e.key === 'Escape') { if (!closeTop()) clearSel(); return; }
+  if (openSheets().length || !$('noteDlg').hidden) return;
+  if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); turn(1); }
+  if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); turn(-1); }
+});
+
+/* ================= Going places ================= */
+async function goTo(b, c, v = 1, t = S.pos.t, flash = false) {
+  $('loading').hidden = !!view;
+  const C = await loadChapter(t, b, c);
+  view = { C, s: startFor(C, v) };
+  render(); prefetch();
+  S.hist = [{ b, c }, ...S.hist.filter(h => h.b !== b || h.c !== c)].slice(0, 8);
+  store.set('hist', S.hist);
+  if (flash && v > 1) { S.sel = new Set([v]); applySel(); showBar(); }
+}
+function setTranslation(t) {
+  const tr = trInfo(t);
+  if (tr.help) { openSheet('settings'); $('kAb').focus(); return toast('Add an API.Bible key, then pick NIV from your list'); }
+  closeSheets();
+  goTo(S.pos.b, S.pos.c, S.pos.v, t);
+}
+
+/* ================= Verse selection & annotations ================= */
+S.sel = new Set();
+function applySel() {
+  bookEl.querySelectorAll('.v').forEach(s => s.classList.toggle('sel', S.sel.has(+s.dataset.v)));
+}
+function toggleSel(v) { S.sel.has(v) ? S.sel.delete(v) : S.sel.add(v); applySel(); S.sel.size ? showBar() : hideBar(); }
+function clearSel() { if (!S.sel.size) return; S.sel.clear(); applySel(); hideBar(); }
+const selList = () => [...S.sel].sort((a, b) => a - b);
+function refLabel(b, c, vs) {
+  const runs = []; let st = vs[0], pr = vs[0];
+  for (const v of vs.slice(1).concat(Infinity)) { if (v === pr + 1) { pr = v; continue; } runs.push(st === pr ? st : `${st}–${pr}`); st = pr = v; }
+  return `${BOOKS[b].name} ${c}:${runs.join(', ')}`;
+}
+const verseText = (C, v) => { const t = peekText(C.t, C.b, C.c); return t ? t.verses[v - 1] || '' : ''; };
+const HL = ['yellow', 'green', 'blue', 'pink', 'orange'];
+$('swatches').innerHTML = HL.map(c => `<button data-c="${c}" aria-label="Highlight ${c}" style="background:var(--hl-${c})"></button>`).join('') +
+  `<button data-c="" class="none" aria-label="Remove highlight"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`;
+function showBar() {
+  const C = view.C, vs = selList();
+  $('vbRef').textContent = refLabel(C.b, C.c, vs);
+  const cur = S.ann.hl[`${C.b}.${C.c}.${vs[0]}`];
+  $('swatches').querySelectorAll('button').forEach(b => b.classList.toggle('on', !!cur && b.dataset.c === cur.c));
+  $('vbMark').textContent = S.ann.bm[`${C.b}.${C.c}.${vs[0]}`] ? 'Remove bookmark' : 'Bookmark';
+  $('vbNote').textContent = S.ann.notes[`${C.b}.${C.c}.${vs[0]}`] ? 'Edit note' : 'Note';
+  $('verseBar').hidden = false;
+}
+function hideBar() { $('verseBar').hidden = true; }
+function refreshChapter() {
+  const C = view.C, txt = peekText(C.t, C.b, C.c); if (!txt) return;
+  chapCache.delete(C.key);
+  const C2 = buildChapter(C.t, C.b, C.c, txt);
+  view = { C: C2, s: Math.min(view.s, lastStart(C2)) };
+  render();
+}
+$('swatches').onclick = e => {
+  const btn = e.target.closest('button'); if (!btn) return;
+  const C = view.C, ts = Date.now();
+  for (const v of selList()) {
+    const k = `${C.b}.${C.c}.${v}`;
+    if (btn.dataset.c) S.ann.hl[k] = { c: btn.dataset.c, ts, snip: verseText(C, v).slice(0, 200) }; else delete S.ann.hl[k];
+  }
+  saveAnn(); clearSel(); refreshChapter();
+};
+$('vbMark').onclick = () => {
+  const C = view.C, vs = selList(), k = `${C.b}.${C.c}.${vs[0]}`;
+  if (S.ann.bm[k]) { delete S.ann.bm[k]; toast('Bookmark removed'); }
+  else { S.ann.bm[k] = { ts: Date.now(), to: vs[vs.length - 1], snip: vs.map(v => verseText(C, v)).join(' ').slice(0, 240) }; toast('Bookmarked ' + refLabel(C.b, C.c, vs)); }
+  saveAnn(); clearSel(); refreshChapter();
+};
+$('vbCopy').onclick = async () => {
+  const C = view.C, vs = selList();
+  const text = `${vs.map(v => verseText(C, v)).join(' ')}\n— ${refLabel(C.b, C.c, vs)} (${trInfo(C.t).abbr})`;
+  try { await navigator.clipboard.writeText(text); toast('Copied'); } catch { toast('Copy was blocked on this screen'); }
+  clearSel();
+};
+$('vbClear').onclick = clearSel;
+
+let noteKey = null;
+function openNote() {
+  const C = view.C, vs = selList(); noteKey = `${C.b}.${C.c}.${vs[0]}`;
+  const n = S.ann.notes[noteKey];
+  $('noteRef').textContent = refLabel(C.b, C.c, vs);
+  $('noteText').value = n ? n.text : '';
+  $('noteDel').hidden = !n;
+  $('noteDlg').hidden = false; hideBar();
+  setTimeout(() => $('noteText').focus(), 50);
+}
+$('vbNote').onclick = openNote;
+$('noteCancel').onclick = () => { $('noteDlg').hidden = true; clearSel(); };
+$('noteDel').onclick = () => { delete S.ann.notes[noteKey]; saveAnn(); $('noteDlg').hidden = true; clearSel(); refreshChapter(); toast('Note deleted'); };
+$('noteSave').onclick = () => {
+  const text = $('noteText').value.trim(), C = view.C, vs = selList();
+  if (text) S.ann.notes[noteKey] = { text, ts: Date.now(), to: vs[vs.length - 1], snip: vs.map(v => verseText(C, v)).join(' ').slice(0, 240) };
+  else delete S.ann.notes[noteKey];
+  saveAnn(); $('noteDlg').hidden = true; clearSel(); refreshChapter(); if (text) toast('Note saved');
+};
+
+/* ================= Sheets ================= */
+const openSheets = () => [...document.querySelectorAll('.sheet:not([hidden])')];
+function openSheet(id) {
+  closeSheets(true);
+  clearSel();
+  $(id).hidden = false; $('scrim').hidden = innerWidth < 700;
+  ({ nav: renderNav, trans: renderTrans, lib: renderLib, search: () => setTimeout(() => $('q').focus(), 60), settings: fillSettings })[id]?.();
+  try { if (!history.state?.sheet) history.pushState({ sheet: 1 }, ''); } catch {}
+}
+function closeSheets(silent) {
+  const had = openSheets().length;
+  openSheets().forEach(s => (s.hidden = true)); $('scrim').hidden = true;
+  if (had && !silent) try { if (history.state?.sheet) history.back(); } catch {}
+}
+function closeTop() {
+  if (!$('noteDlg').hidden) { $('noteDlg').hidden = true; return true; }
+  if (openSheets().length) { closeSheets(); return true; }
+  return false;
+}
+addEventListener('popstate', () => { openSheets().forEach(s => (s.hidden = true)); $('scrim').hidden = true; $('noteDlg').hidden = true; });
+document.querySelectorAll('[data-close]').forEach(b => (b.onclick = () => closeSheets()));
+$('scrim').onclick = () => closeSheets();
+$('refBtn').onclick = () => { nav = { step: 'books' }; openSheet('nav'); };
+$('transBtn').onclick = () => openSheet('trans');
+$('libBtn').onclick = () => openSheet('lib');
+$('searchBtn').onclick = () => openSheet('search');
+$('setBtn').onclick = () => openSheet('settings');
+
+/* ---------- Book / chapter / verse picker ---------- */
+let nav = { step: 'books' };
+function renderNav() {
+  const body = $('navBody'), cur = view ? view.C : { b: S.pos.b, c: S.pos.c };
+  $('navBack').hidden = nav.step === 'books';
+  $('navGo').hidden = nav.step !== 'verses';
+  if (nav.step === 'books') {
+    $('navTitle').textContent = 'Books';
+    const tiles = list => list.map(b => `<button class="cat-${b.cat}${b.i === cur.b ? ' cur' : ''}" data-b="${b.i}" aria-label="${esc(b.name)}">${esc(b.abbr)}</button>`).join('');
+    const recent = S.hist.length ? `<div class="recent">${S.hist.map(h => `<button data-b="${h.b}" data-c="${h.c}">${esc(BOOKS[h.b].abbr)} ${h.c}</button>`).join('')}</div>` : '';
+    body.innerHTML = `${recent}<div class="testaments">
+      <div><h3>Old Testament</h3><div class="books">${tiles(BOOKS.slice(0, 39))}</div></div>
+      <div><h3>New Testament</h3><div class="books">${tiles(BOOKS.slice(39))}</div></div></div>
+      <div class="legend">${Object.entries(CATS).map(([k, c]) => `<span><i class="cat-${k}"></i>${esc(c.label)}</span>`).join('')}</div>`;
+  } else if (nav.step === 'chapters') {
+    const bk = BOOKS[nav.b];
+    $('navTitle').textContent = bk.name;
+    body.innerHTML = `<div class="nums">${Array.from({ length: bk.chapters }, (_, i) => `<button data-c="${i + 1}" class="${nav.b === cur.b && i + 1 === cur.c ? 'cur' : ''}">${i + 1}</button>`).join('')}</div>`;
+  } else {
+    $('navTitle').textContent = `${BOOKS[nav.b].name} ${nav.c}`;
+    body.innerHTML = `<p class="hint">Loading verses…</p>`;
+    const want = nav;
+    getText(S.pos.t, nav.b, nav.c).then(t => t.verses.length).catch(() => 0).then(n => {
+      if (nav !== want) return;
+      n = n || 1;
+      body.innerHTML = `<div class="nums">${Array.from({ length: n }, (_, i) => `<button data-v="${i + 1}">${i + 1}</button>`).join('')}</div>`;
+    });
+  }
+  body.scrollTop = 0;
+}
+$('navBody').onclick = e => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.b && t.dataset.c) { closeSheets(); return goTo(+t.dataset.b, +t.dataset.c); }
+  if (t.dataset.b) { nav = { step: 'chapters', b: +t.dataset.b }; if (BOOKS[nav.b].chapters === 1) nav = { step: 'verses', b: nav.b, c: 1 }; return renderNav(); }
+  if (t.dataset.c) { nav = { step: 'verses', b: nav.b, c: +t.dataset.c }; return renderNav(); }
+  if (t.dataset.v) { const { b, c } = nav; closeSheets(); goTo(b, c, +t.dataset.v, S.pos.t, true); }
+};
+$('navGo').onclick = () => { const { b, c } = nav; closeSheets(); goTo(b, c, 1); };
+$('navBack').onclick = () => {
+  nav = nav.step === 'verses' && BOOKS[nav.b].chapters > 1 ? { step: 'chapters', b: nav.b } : { step: 'books' };
+  renderNav();
+};
+
+/* ---------- Translations ---------- */
+function renderTrans() {
+  const cur = view ? view.C.t : S.pos.t;
+  $('transBody').innerHTML = translations().map(t => {
+    const need = t.key && !S.set.keys[t.key];
+    return `<button class="tr${t.id === cur ? ' on' : ''}" data-t="${esc(t.id)}"><span class="ab">${esc(t.abbr)}</span>
+      <div>${esc(t.name)}<small>${esc(t.note)}</small></div>
+      <span class="tag${need ? ' need' : ''}">${t.id === cur ? 'Reading' : need ? 'Add key' : ''}</span></button>`;
+  }).join('') + `<p class="hint">BSB, KJV and ASV are in the public domain and work offline. ESV, NLT and NIV are licensed by their publishers; each offers a free key for personal use, which you add in Settings.</p>`;
+}
+$('transBody').onclick = e => { const b = e.target.closest('[data-t]'); if (b) setTranslation(b.dataset.t); };
+
+/* ---------- Library ---------- */
+let libTab = 'bm';
+$('libTabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (!b) return; libTab = b.dataset.tab; renderLib(); };
+function renderLib() {
+  $('libTabs').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.tab === libTab));
+  const src = S.ann[libTab];
+  const rows = Object.entries(src).map(([k, o]) => { const [b, c, v] = k.split('.').map(Number); return { k, b, c, v, o }; })
+    .sort((x, y) => libTab === 'hl' ? (x.b - y.b || x.c - y.c || x.v - y.v) : y.o.ts - x.o.ts);
+  const fmt = ts => new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const label = r => r.o.to && r.o.to > r.v ? `${BOOKS[r.b].name} ${r.c}:${r.v}–${r.o.to}` : `${BOOKS[r.b].name} ${r.c}:${r.v}`;
+  const empty = { bm: 'No bookmarks yet. Tap a verse, then Bookmark.', notes: 'No notes yet. Tap a verse, then Note.', hl: 'No highlights yet. Tap a verse and pick a colour.' }[libTab];
+  $('libBody').innerHTML = rows.length ? `<div class="list">${rows.map(r => `
+    <button class="item" data-b="${r.b}" data-c="${r.c}" data-v="${r.v}">
+      <span class="dot" style="${libTab === 'hl' ? `background:var(--hl-${esc(r.o.c)})` : ''}"></span>
+      <span><b>${esc(label(r))}</b>${libTab === 'notes' ? `<p class="note">${esc(r.o.text)}</p>` : ''}<p>${esc(r.o.snip || '')}</p></span>
+      <time>${fmt(r.o.ts)}</time></button>`).join('')}</div>` : `<div class="empty">${empty}</div>`;
+  // export for the viewer's Markdown export
+  libRows = rows.map(r => ({ Reference: label(r), Note: r.o.text || '', Text: r.o.snip || '', Colour: r.o.c || '' }));
+}
+let libRows = [];
+addEventListener('claude:export', e => { try { e.detail.setRows('#libBody', libRows); } catch {} });
+$('libBody').onclick = e => { const b = e.target.closest('[data-b]'); if (!b) return; closeSheets(); goTo(+b.dataset.b, +b.dataset.c, +b.dataset.v, S.pos.t, true); };
+
+/* ---------- Search ---------- */
+function findBook(s) {
+  const n = s.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!n) return null;
+  return BOOKS.find(b => b.name.toLowerCase().replace(/[^a-z0-9]/g, '') === n) ||
+    BOOKS.find(b => b.abbr.toLowerCase().replace(/[^a-z0-9]/g, '') === n) ||
+    BOOKS.find(b => b.name.toLowerCase().replace(/[^a-z0-9]/g, '').startsWith(n));
+}
+function parseRef(q) {
+  const m = q.trim().match(/^([1-3]?\s*[a-z][a-z .]*?)\s*(\d+)(?:\s*[:. ]\s*(\d+))?$/i);
+  if (!m) return null;
+  const bk = findBook(m[1]); if (!bk) return null;
+  const c = +m[2]; if (c < 1 || c > bk.chapters) return null;
+  return { b: bk.i, c, v: m[3] ? +m[3] : 1, label: `${bk.name} ${c}${m[3] ? ':' + m[3] : ''}` };
+}
+let searchTimer;
+$('searchForm').onsubmit = e => { e.preventDefault(); runSearch(); };
+$('q').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 250); };
+$('scope').onchange = runSearch;
+async function runSearch() {
+  const q = $('q').value.trim(), body = $('searchBody');
+  if (q.length < 2) { body.innerHTML = ''; return; }
+  const ref = parseRef(q);
+  let tr = trInfo(S.pos.t); if (!tr.local) tr = trInfo('bsb');
+  body.innerHTML = `<p class="hint">Searching ${esc(tr.abbr)}…</p>`;
+  const data = await loadLocal(tr);
+  if ($('q').value.trim() !== q) return;
+  const phrase = q.match(/^"(.+)"$/);
+  const terms = phrase ? [phrase[1].toLowerCase()] : q.toLowerCase().split(/\s+/).filter(Boolean);
+  const scope = $('scope').value, from = scope === 'nt' ? 39 : scope === 'book' ? S.pos.b : 0, to = scope === 'ot' ? 39 : scope === 'book' ? S.pos.b + 1 : 66;
+  const hits = []; let total = 0;
+  for (let b = from; b < to; b++) data[b].forEach((ch, ci) => ch.forEach((tx, vi) => {
+    const low = tx.toLowerCase();
+    if (terms.every(t => low.includes(t))) { total++; if (hits.length < 300) hits.push([b, ci + 1, vi + 1, tx]); }
+  }));
+  const re = new RegExp('(' + terms.map(t => esc(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'gi');
+  body.innerHTML = (ref ? `<div class="list"><button class="item" data-b="${ref.b}" data-c="${ref.c}" data-v="${ref.v}"><span class="dot"></span><span><b>Go to ${esc(ref.label)}</b></span><span></span></button></div>` : '') +
+    `<p class="count">${total.toLocaleString()} verse${total === 1 ? '' : 's'} in ${esc(tr.abbr)}${total > hits.length ? ` · showing first ${hits.length}` : ''}</p>` +
+    `<div class="list">${hits.map(([b, c, v, tx]) => `<button class="item" data-b="${b}" data-c="${c}" data-v="${v}"><span class="dot" style="background:var(--line)"></span>
+      <span><b>${esc(BOOKS[b].name)} ${c}:${v}</b><p>${esc(tx).replace(re, '<mark>$1</mark>')}</p></span><span></span></button>`).join('')}</div>`;
+}
+$('searchBody').onclick = e => { const b = e.target.closest('[data-b]'); if (!b) return; closeSheets(); goTo(+b.dataset.b, +b.dataset.c, +b.dataset.v, S.pos.t, true); };
+
+/* ---------- Settings ---------- */
+function applyLook() {
+  const r = document.documentElement;
+  if (S.set.theme === 'auto') r.removeAttribute('data-reader'); else r.dataset.reader = S.set.theme;
+  r.dataset.font = S.set.font;
+  r.style.setProperty('--size', S.set.size + 'px');
+  r.style.setProperty('--lead', S.set.lead);
+}
+function fillSettings() {
+  $('sTheme').value = S.set.theme; $('sSize').value = S.set.size; $('sLead').value = S.set.lead;
+  $('sFont').value = S.set.font; $('sFlow').value = S.set.flow; $('sLayout').value = S.set.layout; $('sTurn').value = S.set.turn;
+  $('kEsv').value = S.set.keys.esv; $('kNlt').value = S.set.keys.nlt; $('kAb').value = S.set.keys.ab;
+  renderAb();
+}
+const bindSet = (id, k, num) => $(id).addEventListener('input', () => {
+  S.set[k] = num ? +$(id).value : $(id).value; saveSet(); applyLook(); relayoutSoon();
+});
+bindSet('sTheme', 'theme'); bindSet('sSize', 'size', 1); bindSet('sLead', 'lead', 1); bindSet('sFont', 'font');
+bindSet('sFlow', 'flow'); bindSet('sLayout', 'layout'); bindSet('sTurn', 'turn');
+for (const [id, k] of [['kEsv', 'esv'], ['kNlt', 'nlt'], ['kAb', 'ab']])
+  $(id).addEventListener('change', () => { S.set.keys[k] = $(id).value.trim(); saveSet(); onlineCache.clear(); chapCache.clear(); toast('Key saved on this device'); });
+let abFound = [];
+function renderAb() {
+  const mine = new Set(S.set.abBibles.map(b => b.id));
+  const list = abFound.length ? abFound : S.set.abBibles;
+  $('abResults').innerHTML = list.map(b => `<button class="tr${mine.has(b.id) ? ' on' : ''}" data-ab="${esc(b.id)}">
+    <span class="ab">${esc(b.abbr)}</span><div>${esc(b.name)}</div><span class="tag">${mine.has(b.id) ? 'Added' : 'Add'}</span></button>`).join('');
+}
+$('abList').onclick = async () => {
+  const key = $('kAb').value.trim(); if (!key) return toast('Paste your API.Bible key first');
+  S.set.keys.ab = key; saveSet();
+  $('abResults').innerHTML = '<p class="hint">Asking API.Bible…</p>';
+  try {
+    const j = await abFetch('/bibles?language=eng', key);
+    abFound = j.data.map(b => ({ id: b.id, abbr: b.abbreviationLocal || b.abbreviation, name: b.nameLocal || b.name }))
+      .sort((a, b) => a.abbr.localeCompare(b.abbr));
+    renderAb();
+    if (!abFound.length) $('abResults').innerHTML = '<p class="hint">Your key has no English translations yet.</p>';
+  } catch (e) {
+    $('abResults').innerHTML = `<p class="hint">${esc(e instanceof TypeError ? 'Could not reach API.Bible. This works in the installed app, not inside a Claude preview.' : e.message)}</p>`;
+  }
+};
+$('abResults').onclick = e => {
+  const b = e.target.closest('[data-ab]'); if (!b) return;
+  const id = b.dataset.ab, i = S.set.abBibles.findIndex(x => x.id === id);
+  if (i >= 0) S.set.abBibles.splice(i, 1); else S.set.abBibles.push((abFound.length ? abFound : S.set.abBibles).find(x => x.id === id));
+  saveSet(); renderAb();
+};
+$('exportBtn').onclick = async () => {
+  try { await navigator.clipboard.writeText(JSON.stringify({ app: 'folio-bible', v: 1, ann: S.ann })); toast('Backup copied. Paste it somewhere safe.'); }
+  catch { toast('Copy was blocked on this screen'); }
+};
+$('importBtn').onclick = () => {
+  const ta = $('importText');
+  if (ta.hidden) { ta.hidden = false; ta.focus(); return; }
+  try {
+    const j = JSON.parse(ta.value); const a = j.ann || j;
+    for (const k of ['hl', 'notes', 'bm']) Object.assign(S.ann[k], a[k] || {});
+    saveAnn(); ta.value = ''; ta.hidden = true; refreshChapter(); toast('Backup restored');
+  } catch { toast('That backup could not be read'); }
+};
+$('aboutText').textContent = 'Charis. BSB text: Berean Standard Bible, public domain. KJV and ASV: public domain.';
+
+/* ================= Relayout ================= */
+let relayoutTimer;
+function relayoutSoon() { clearTimeout(relayoutTimer); relayoutTimer = setTimeout(relayout, 120); }
+function relayout() {
+  const next = computeLayout();
+  if (L && next.sig === L.sig) return;
+  L = next; chapCache = new Map();
+  if (!view) return;
+  const C = view.C, v = firstVerse(C, view.s);
+  const txt = peekText(C.t, C.b, C.c);
+  const C2 = txt ? buildChapter(C.t, C.b, C.c, txt) : buildChapter(C.t, C.b, C.c, null, new Error('Reload this chapter.'));
+  view = { C: C2, s: startFor(C2, v) };
+  render();
+}
+new ResizeObserver(relayoutSoon).observe(stage);
+
+/* ================= Misc ================= */
+let toastTimer;
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2200); }
+
+if ('serviceWorker' in navigator && location.protocol === 'https:' && window.top === window) {
+  try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch {}
+}
+
+/* ================= Start ================= */
+applyLook();
+(document.fonts ? document.fonts.ready : Promise.resolve()).then(() => {
+  L = computeLayout();
+  if (!translations().some(t => t.id === S.pos.t)) S.pos.t = 'bsb';
+  goTo(S.pos.b, S.pos.c, S.pos.v, S.pos.t);
+});
+}
