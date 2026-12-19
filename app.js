@@ -12,7 +12,7 @@ const store = {
 };
 
 const DEFAULTS = { theme: 'auto', size: 19, lead: 1.7, font: 'serif', flow: 'lines', layout: 'auto', turn: 'curl',
-  keys: { esv: '', nlt: '', ab: '' }, abBibles: [] };
+  keys: { nlt: '', ab: '' }, abBibles: [] };
 const S = {
   set: Object.assign({}, DEFAULTS, store.get('settings', {})),
   ann: Object.assign({ hl: {}, notes: {}, bm: {} }, store.get('ann', {})),
@@ -25,24 +25,23 @@ const saveAnn = () => store.set('ann', S.ann);
 
 /* ================= Translations ================= */
 const ATTRIB = {
-  esv: 'Scripture quotations are from the ESV® Bible (The Holy Bible, English Standard Version®), © 2001 by Crossway, a publishing ministry of Good News Publishers. Used by permission. All rights reserved.',
   nlt: 'Scripture quotations are taken from the Holy Bible, New Living Translation, copyright © 1996, 2004, 2015 by Tyndale House Foundation. Used by permission of Tyndale House Publishers, Carol Stream, Illinois 60188. All rights reserved.',
 };
 // API.Bible ids for the licensed translations it carries.
-const AB_IDS = { NIV: '78a9f6124f344018-01', NLT: 'd6e14a625393b4da-01' };
+const AB_IDS = { NIV: '78a9f6124f344018-01', NLT: 'd6e14a625393b4da-01', CSB: 'a556c5305ee15c3f-01' };
 function translations() {
   const list = [
     { id: 'bsb', abbr: 'BSB', name: 'Berean Standard Bible', note: 'Modern English · offline', local: 'data/bsb.json' },
     { id: 'kjv', abbr: 'KJV', name: 'King James Version', note: '1769 · offline', local: 'data/kjv.json' },
     { id: 'asv', abbr: 'ASV', name: 'American Standard Version', note: '1901 · offline', local: 'data/asv.json' },
-    { id: 'esv', abbr: 'ESV', name: 'English Standard Version', note: 'Online · free key from Crossway', key: 'esv' },
   ];
   const ab = !!S.set.keys.ab;
   // NLT: Tyndale's own service with an NLT key, otherwise through an API.Bible key.
   if (S.set.keys.nlt || !ab) list.push({ id: 'nlt', abbr: 'NLT', name: 'New Living Translation', note: 'Online · free key from Tyndale or API.Bible', key: 'nlt' });
   else list.push({ id: 'ab:' + AB_IDS.NLT, abbr: 'NLT', name: 'New Living Translation', note: 'Online · API.Bible', key: 'ab' });
-  if (ab) list.push({ id: 'ab:' + AB_IDS.NIV, abbr: 'NIV', name: 'New International Version', note: 'Online · API.Bible', key: 'ab' });
-  else list.push({ id: 'niv-help', abbr: 'NIV', name: 'New International Version', note: 'Online · add an API.Bible key in Settings', key: 'ab', help: true });
+  for (const [abbr, name] of [['NIV', 'New International Version'], ['CSB', 'Christian Standard Bible']])
+    list.push(ab ? { id: 'ab:' + AB_IDS[abbr], abbr, name, note: 'Online · API.Bible', key: 'ab' }
+      : { id: 'help-' + abbr.toLowerCase(), abbr, name, note: 'Online · add an API.Bible key in Settings', key: 'ab', help: true });
   for (const b of S.set.abBibles) if (!list.some(t => t.id === 'ab:' + b.id)) list.push({ id: 'ab:' + b.id, abbr: b.abbr, name: b.name, note: 'Online · API.Bible', key: 'ab' });
   return list;
 }
@@ -98,14 +97,7 @@ async function fetchOnline(tr, b, c) {
   const bk = BOOKS[b]; const key = S.set.keys[tr.key];
   if (!key) throw Object.assign(new Error(`Add your free ${tr.key === 'ab' ? 'API.Bible' : tr.abbr} key in Settings to read the ${tr.abbr}.`), { needKey: true });
   let verses, attrib;
-  if (tr.id === 'esv') {
-    const q = new URLSearchParams({ q: `${bk.name} ${c}`, 'include-passage-references': 'false', 'include-verse-numbers': 'true',
-      'include-first-verse-numbers': 'true', 'include-footnotes': 'false', 'include-footnote-body': 'false', 'include-headings': 'false',
-      'include-short-copyright': 'false', 'include-selahs': 'true', 'indent-paragraphs': '0', 'indent-poetry': 'false', 'indent-declares': '0', 'indent-psalm-doxology': '0' });
-    const r = await fetch('https://api.esv.org/v3/passage/text/?' + q, { headers: { Authorization: 'Token ' + key } });
-    if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? 'The ESV service did not accept your key.' : 'The ESV service answered ' + r.status);
-    const j = await r.json(); verses = parseBracketed((j.passages || [''])[0]); attrib = ATTRIB.esv;
-  } else if (tr.id === 'nlt') {
+  if (tr.id === 'nlt') {
     const q = new URLSearchParams({ ref: `${bk.name.replace(/ /g, '')}.${c}`, version: 'NLT', key });
     const r = await fetch('https://api.nlt.to/api/passages?' + q);
     if (!r.ok) throw new Error('The NLT service answered ' + r.status);
@@ -161,7 +153,7 @@ function computeLayout() {
   const padTop = 46, padBot = 42;
   const cw = pw - 2 * padX, ch = Math.max(120, ph - padTop - padBot);
   return { W, H, spread, pw, ph, rects, padX, padTop, padBot, cw, ch, gap: 2 * padX,
-    sig: [W, H, spread, S.set.size, S.set.lead, S.set.font, S.set.flow].join() };
+    sig: [W, H, spread, S.set.size, S.set.lead, S.set.font, S.set.flow, fontGen].join() };
 }
 
 /* ================= Chapters → pages ================= */
@@ -481,7 +473,7 @@ $('nextBtn').onclick = () => turn(1);
 document.addEventListener('keydown', e => {
   if (e.target.matches('input,textarea,select')) return;
   if (e.key === 'Escape') { if (!closeTop()) clearSel(); return; }
-  if (openSheets().length || !$('noteDlg').hidden) return;
+  if (openSheets().length || drawerOpen() || !$('noteDlg').hidden) return;
   if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); turn(1); }
   if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); turn(-1); }
 });
@@ -492,13 +484,13 @@ async function goTo(b, c, v = 1, t = S.pos.t, flash = false) {
   const C = await loadChapter(t, b, c);
   view = { C, s: startFor(C, v) };
   render(); prefetch();
-  S.hist = [{ b, c }, ...S.hist.filter(h => h.b !== b || h.c !== c)].slice(0, 8);
+  S.hist = [{ b, c }, ...S.hist.filter(h => h.b !== b || h.c !== c)].slice(0, 40);
   store.set('hist', S.hist);
   if (flash && v > 1) { S.sel = new Set([v]); applySel(); showBar(); }
 }
 function setTranslation(t) {
   const tr = trInfo(t);
-  if (tr.help) { openSheet('settings'); $('kAb').focus(); return toast('Add an API.Bible key, then pick NIV from your list'); }
+  if (tr.help) { openSheet('settings'); $('kAb').focus(); return toast(`Add your API.Bible key to read the ${tr.abbr}`); }
   closeSheets();
   goTo(S.pos.b, S.pos.c, S.pos.v, t);
 }
@@ -583,10 +575,10 @@ $('noteSave').onclick = () => {
 /* ================= Sheets ================= */
 const openSheets = () => [...document.querySelectorAll('.sheet:not([hidden])')];
 function openSheet(id) {
-  closeSheets(true);
+  closeSheets(true); closeDrawer(true);
   clearSel();
   $(id).hidden = false; $('scrim').hidden = innerWidth < 700;
-  ({ nav: renderNav, trans: renderTrans, lib: renderLib, search: () => setTimeout(() => $('q').focus(), 60), settings: fillSettings })[id]?.();
+  ({ trans: renderTrans, lib: renderLib, search: () => setTimeout(() => $('q').focus(), 60), settings: fillSettings })[id]?.();
   try { if (!history.state?.sheet) history.pushState({ sheet: 1 }, ''); } catch {}
 }
 function closeSheets(silent) {
@@ -596,60 +588,90 @@ function closeSheets(silent) {
 }
 function closeTop() {
   if (!$('noteDlg').hidden) { $('noteDlg').hidden = true; return true; }
+  if (drawerOpen()) { closeDrawer(); return true; }
   if (openSheets().length) { closeSheets(); return true; }
   return false;
 }
-addEventListener('popstate', () => { openSheets().forEach(s => (s.hidden = true)); $('scrim').hidden = true; $('noteDlg').hidden = true; });
+addEventListener('popstate', () => { closeDrawer(true); openSheets().forEach(s => (s.hidden = true)); $('scrim').hidden = true; $('noteDlg').hidden = true; });
 document.querySelectorAll('[data-close]').forEach(b => (b.onclick = () => closeSheets()));
 $('scrim').onclick = () => closeSheets();
-$('refBtn').onclick = () => { nav = { step: 'books' }; openSheet('nav'); };
+$('refBtn').onclick = () => openDrawer();
+$('menuBtn').onclick = () => (drawerOpen() ? closeDrawer() : openDrawer());
 $('transBtn').onclick = () => openSheet('trans');
-$('libBtn').onclick = () => openSheet('lib');
 $('searchBtn').onclick = () => openSheet('search');
 $('setBtn').onclick = () => openSheet('settings');
 
-/* ---------- Book / chapter / verse picker ---------- */
-let nav = { step: 'books' };
-function renderNav() {
-  const body = $('navBody'), cur = view ? view.C : { b: S.pos.b, c: S.pos.c };
-  $('navBack').hidden = nav.step === 'books';
-  $('navGo').hidden = nav.step !== 'verses';
-  if (nav.step === 'books') {
-    $('navTitle').textContent = 'Books';
-    const tiles = list => list.map(b => `<button class="cat-${b.cat}${b.i === cur.b ? ' cur' : ''}" data-b="${b.i}" aria-label="${esc(b.name)}">${esc(b.abbr)}</button>`).join('');
-    const recent = S.hist.length ? `<div class="recent">${S.hist.map(h => `<button data-b="${h.b}" data-c="${h.c}">${esc(BOOKS[h.b].abbr)} ${h.c}</button>`).join('')}</div>` : '';
-    body.innerHTML = `${recent}<div class="testaments">
-      <div><h3>Old Testament</h3><div class="books">${tiles(BOOKS.slice(0, 39))}</div></div>
-      <div><h3>New Testament</h3><div class="books">${tiles(BOOKS.slice(39))}</div></div></div>
-      <div class="legend">${Object.entries(CATS).map(([k, c]) => `<span><i class="cat-${k}"></i>${esc(c.label)}</span>`).join('')}</div>`;
-  } else if (nav.step === 'chapters') {
-    const bk = BOOKS[nav.b];
-    $('navTitle').textContent = bk.name;
-    body.innerHTML = `<div class="nums">${Array.from({ length: bk.chapters }, (_, i) => `<button data-c="${i + 1}" class="${nav.b === cur.b && i + 1 === cur.c ? 'cur' : ''}">${i + 1}</button>`).join('')}</div>`;
+/* ---------- Slide-out menu with the books of the Bible ---------- */
+const drawer = $('drawer');
+let drOpen = null, drMode = store.get('drMode', 'cols');
+const drawerOpen = () => document.body.classList.contains('drawer-open');
+function openDrawer() {
+  closeSheets(true); clearSel();
+  drOpen = view ? view.C.b : S.pos.b;
+  renderDrawer();
+  document.body.classList.add('drawer-open'); drawer.inert = false; $('menuBtn').setAttribute('aria-expanded', 'true');
+  $('drBooks').querySelector('.dr-book.open')?.scrollIntoView({ block: 'center' });
+  try { if (!history.state?.sheet) history.pushState({ sheet: 1 }, ''); } catch {}
+}
+function closeDrawer(silent) {
+  if (!drawerOpen()) return;
+  document.body.classList.remove('drawer-open'); drawer.inert = true; $('menuBtn').setAttribute('aria-expanded', 'false');
+  if (!silent) try { if (history.state?.sheet) history.back(); } catch {}
+}
+function renderDrawer() {
+  const cur = view ? view.C : { b: S.pos.b, c: S.pos.c };
+  const book = (b, side) => `<button class="dr-book ${side}${b.i === drOpen ? ' open' : ''}${b.i === cur.b ? ' here' : ''}" data-b="${b.i}" aria-expanded="${b.i === drOpen}">` +
+    (side === 'r' ? `${esc(b.name)}<i class="cat-${b.cat}" title="${esc(CATS[b.cat].label)}"></i>` : `<i class="cat-${b.cat}" title="${esc(CATS[b.cat].label)}"></i>${esc(b.name)}`) + '</button>';
+  const chapters = b => `<div class="dr-ch" role="group" aria-label="${esc(b.name)} chapters">` +
+    Array.from({ length: b.chapters }, (_, i) => `<button data-b="${b.i}" data-c="${i + 1}"${b.i === cur.b && i + 1 === cur.c ? ' class="here" aria-current="true"' : ''}>${i + 1}</button>`).join('') + '</div>';
+  let h = '';
+  if (drMode === 'cols') {
+    h = '<div class="dr-row dr-testaments"><span>Old Testament</span><span>New Testament</span></div>';
+    for (let i = 0; i < 39; i++) {
+      const ot = BOOKS[i], nt = i < 27 ? BOOKS[39 + i] : null;
+      h += `<div class="dr-row">${book(ot, 'r')}${nt ? book(nt, 'l') : '<span></span>'}</div>`;
+      const ex = [ot, nt].find(b => b && b.i === drOpen);
+      if (ex) h += chapters(ex);
+    }
   } else {
-    $('navTitle').textContent = `${BOOKS[nav.b].name} ${nav.c}`;
-    body.innerHTML = `<p class="hint">Loading verses…</p>`;
-    const want = nav;
-    getText(S.pos.t, nav.b, nav.c).then(t => t.verses.length).catch(() => 0).then(n => {
-      if (nav !== want) return;
-      n = n || 1;
-      body.innerHTML = `<div class="nums">${Array.from({ length: n }, (_, i) => `<button data-v="${i + 1}">${i + 1}</button>`).join('')}</div>`;
+    h = BOOKS.map(b => (b.i === 0 ? '<h3>Old Testament</h3>' : b.i === 39 ? '<h3>New Testament</h3>' : '') +
+      `<div class="dr-row one">${book(b, 'l')}</div>` + (b.i === drOpen ? chapters(b) : '')).join('');
+  }
+  $('drBooks').innerHTML = h;
+  $('drBooks').className = drMode;
+  drawer.querySelectorAll('[data-mode]').forEach(m => m.classList.toggle('on', m.dataset.mode === drMode));
+}
+$('drBooks').onclick = e => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.c) { closeDrawer(); return goTo(+t.dataset.b, +t.dataset.c); }
+  const b = +t.dataset.b;
+  drOpen = drOpen === b ? null : b;
+  renderDrawer();
+  const ch = $('drBooks').querySelector('.dr-ch');
+  if (ch) ch.scrollIntoView({ block: 'nearest', behavior: reduced.matches ? 'auto' : 'smooth' });
+};
+drawer.querySelector('.dr-modes').onclick = e => {
+  const m = e.target.closest('[data-mode]'); if (!m) return;
+  drMode = m.dataset.mode; store.set('drMode', drMode); renderDrawer();
+};
+drawer.querySelector('.dr-menu').onclick = e => {
+  const g = e.target.closest('[data-go]')?.dataset.go; if (!g) return;
+  if (['hist', 'bm', 'notes', 'hl'].includes(g)) { libTab = g; return openSheet('lib'); }
+  if (g === 'backup') { openSheet('settings'); return setTimeout(() => $('dataHead').scrollIntoView({ block: 'start' }), 60); }
+  openSheet(g);
+};
+$('appScrim').onclick = () => closeDrawer();
+// Swipe the menu (or the pushed-aside page) to the left to close it.
+{
+  let sx = null;
+  for (const el of [drawer, $('appScrim')]) {
+    el.addEventListener('pointerdown', e => { sx = { x: e.clientX, y: e.clientY }; });
+    el.addEventListener('pointerup', e => {
+      if (sx && sx.x - e.clientX > 60 && Math.abs(e.clientY - sx.y) < 80) closeDrawer();
+      sx = null;
     });
   }
-  body.scrollTop = 0;
 }
-$('navBody').onclick = e => {
-  const t = e.target.closest('button'); if (!t) return;
-  if (t.dataset.b && t.dataset.c) { closeSheets(); return goTo(+t.dataset.b, +t.dataset.c); }
-  if (t.dataset.b) { nav = { step: 'chapters', b: +t.dataset.b }; if (BOOKS[nav.b].chapters === 1) nav = { step: 'verses', b: nav.b, c: 1 }; return renderNav(); }
-  if (t.dataset.c) { nav = { step: 'verses', b: nav.b, c: +t.dataset.c }; return renderNav(); }
-  if (t.dataset.v) { const { b, c } = nav; closeSheets(); goTo(b, c, +t.dataset.v, S.pos.t, true); }
-};
-$('navGo').onclick = () => { const { b, c } = nav; closeSheets(); goTo(b, c, 1); };
-$('navBack').onclick = () => {
-  nav = nav.step === 'verses' && BOOKS[nav.b].chapters > 1 ? { step: 'chapters', b: nav.b } : { step: 'books' };
-  renderNav();
-};
 
 /* ---------- Translations ---------- */
 function renderTrans() {
@@ -659,7 +681,7 @@ function renderTrans() {
     return `<button class="tr${t.id === cur ? ' on' : ''}" data-t="${esc(t.id)}"><span class="ab">${esc(t.abbr)}</span>
       <div>${esc(t.name)}<small>${esc(t.note)}</small></div>
       <span class="tag${need ? ' need' : ''}">${t.id === cur ? 'Reading' : need ? 'Add key' : ''}</span></button>`;
-  }).join('') + `<p class="hint">BSB, KJV and ASV are in the public domain and work offline. ESV, NLT and NIV are licensed by their publishers; each offers a free key for personal use, which you add in Settings.</p>`;
+  }).join('') + `<p class="hint">BSB, KJV and ASV are in the public domain and work offline. NIV, NLT and CSB are licensed by their publishers and load through API.Bible with a free personal key, which you add in Settings.</p>`;
 }
 $('transBody').onclick = e => { const b = e.target.closest('[data-t]'); if (b) setTranslation(b.dataset.t); };
 
@@ -668,6 +690,13 @@ let libTab = 'bm';
 $('libTabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (!b) return; libTab = b.dataset.tab; renderLib(); };
 function renderLib() {
   $('libTabs').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.tab === libTab));
+  if (libTab === 'hist') {
+    $('libBody').innerHTML = S.hist.length ? `<div class="list">${S.hist.map(h => `<button class="item" data-b="${h.b}" data-c="${h.c}" data-v="1">
+      <span class="dot cat-${BOOKS[h.b].cat}" style="background:var(--c)"></span><span><b>${esc(BOOKS[h.b].name)} ${h.c}</b></span><span></span></button>`).join('')}</div>`
+      : '<div class="empty">Chapters you open will be listed here.</div>';
+    libRows = S.hist.map(h => ({ Reference: `${BOOKS[h.b].name} ${h.c}` }));
+    return;
+  }
   const src = S.ann[libTab];
   const rows = Object.entries(src).map(([k, o]) => { const [b, c, v] = k.split('.').map(Number); return { k, b, c, v, o }; })
     .sort((x, y) => libTab === 'hl' ? (x.b - y.b || x.c - y.c || x.v - y.v) : y.o.ts - x.o.ts);
@@ -684,7 +713,7 @@ function renderLib() {
 }
 let libRows = [];
 addEventListener('claude:export', e => { try { e.detail.setRows('#libBody', libRows); } catch {} });
-$('libBody').onclick = e => { const b = e.target.closest('[data-b]'); if (!b) return; closeSheets(); goTo(+b.dataset.b, +b.dataset.c, +b.dataset.v, S.pos.t, true); };
+$('libBody').onclick = e => { const b = e.target.closest('[data-b]'); if (!b) return; closeSheets(); goTo(+b.dataset.b, +b.dataset.c, +b.dataset.v, S.pos.t, libTab !== 'hist'); };
 
 /* ---------- Search ---------- */
 function findBook(s) {
@@ -730,25 +759,63 @@ async function runSearch() {
 $('searchBody').onclick = e => { const b = e.target.closest('[data-b]'); if (!b) return; closeSheets(); goTo(+b.dataset.b, +b.dataset.c, +b.dataset.v, S.pos.t, true); };
 
 /* ---------- Settings ---------- */
+// Reading typefaces. g = Google Fonts family spec; Linguistics Pro ships with the app (fonts/).
+const FONTS = [
+  { id: 'serif', name: 'Literata', serif: 1 },
+  { id: 'linguistics', name: 'Linguistics Pro', serif: 1 },
+  { id: 'lora', name: 'Lora', serif: 1, g: 'Lora:ital,wght@0,400;0,700;1,400' },
+  { id: 'domine', name: 'Domine', serif: 1, g: 'Domine:wght@400;700' },
+  { id: 'noto-serif', name: 'Noto Serif', serif: 1, g: 'Noto+Serif:ital,wght@0,400;0,700;1,400' },
+  { id: 'bitter', name: 'Bitter', serif: 1, g: 'Bitter:ital,wght@0,400;0,700;1,400' },
+  { id: 'roboto-slab', name: 'Roboto Slab', serif: 1, g: 'Roboto+Slab:wght@400;700' },
+  { id: 'sans', name: 'Figtree' },
+  { id: 'roboto', name: 'Roboto', g: 'Roboto:ital,wght@0,400;0,700;1,400' },
+  { id: 'montserrat', name: 'Montserrat', g: 'Montserrat:ital,wght@0,400;0,700;1,400' },
+  { id: 'nanum-gothic', name: 'Nanum Gothic', g: 'Nanum+Gothic:wght@400;700' },
+];
+const fontOf = id => FONTS.find(f => f.id === id) || FONTS[0];
+const fontStack = f => `"${f.name}",${f.serif ? 'Georgia,"Times New Roman",serif' : 'system-ui,Roboto,sans-serif'}`;
+let fontGen = 0;
+function ensureFont(f) {
+  if (f.g && !document.querySelector(`link[data-font="${f.id}"]`)) {
+    const l = document.createElement('link');
+    l.rel = 'stylesheet'; l.dataset.font = f.id; l.href = `https://fonts.googleapis.com/css2?family=${f.g}&display=swap`;
+    document.head.append(l);
+  }
+  if (!document.fonts) return Promise.resolve();
+  return Promise.all([400, 700].map(w => document.fonts.load(`${w} 20px "${f.name}"`))).catch(() => {});
+}
 function applyLook() {
-  const r = document.documentElement;
+  const r = document.documentElement, f = fontOf(S.set.font);
   if (S.set.theme === 'auto') r.removeAttribute('data-reader'); else r.dataset.reader = S.set.theme;
-  r.dataset.font = S.set.font;
+  r.style.setProperty('--text', fontStack(f));
   r.style.setProperty('--size', S.set.size + 'px');
   r.style.setProperty('--lead', S.set.lead);
+  // Pages are measured in the chosen font, so lay them out again once it has arrived.
+  return ensureFont(f).then(() => { if (S.set.font === f.id) { fontGen++; relayoutSoon(); } });
 }
+function renderFonts() {
+  FONTS.forEach(ensureFont);
+  $('sFont').innerHTML = FONTS.map(f => `<button role="radio" aria-checked="${f.id === fontOf(S.set.font).id}" data-f="${f.id}" style="font-family:${esc(fontStack(f))}">
+    <span class="fn">${esc(f.name)}</span><span class="fs">In the beginning was the Word</span></button>`).join('');
+}
+$('sFont').onclick = e => {
+  const b = e.target.closest('[data-f]'); if (!b) return;
+  S.set.font = b.dataset.f; saveSet(); applyLook(); relayoutSoon();
+  $('sFont').querySelectorAll('[data-f]').forEach(x => x.setAttribute('aria-checked', x === b));
+};
 function fillSettings() {
   $('sTheme').value = S.set.theme; $('sSize').value = S.set.size; $('sLead').value = S.set.lead;
-  $('sFont').value = S.set.font; $('sFlow').value = S.set.flow; $('sLayout').value = S.set.layout; $('sTurn').value = S.set.turn;
-  $('kEsv').value = S.set.keys.esv; $('kNlt').value = S.set.keys.nlt; $('kAb').value = S.set.keys.ab;
+  renderFonts(); $('sFlow').value = S.set.flow; $('sLayout').value = S.set.layout; $('sTurn').value = S.set.turn;
+  $('kNlt').value = S.set.keys.nlt; $('kAb').value = S.set.keys.ab;
   renderAb();
 }
 const bindSet = (id, k, num) => $(id).addEventListener('input', () => {
   S.set[k] = num ? +$(id).value : $(id).value; saveSet(); applyLook(); relayoutSoon();
 });
-bindSet('sTheme', 'theme'); bindSet('sSize', 'size', 1); bindSet('sLead', 'lead', 1); bindSet('sFont', 'font');
+bindSet('sTheme', 'theme'); bindSet('sSize', 'size', 1); bindSet('sLead', 'lead', 1);
 bindSet('sFlow', 'flow'); bindSet('sLayout', 'layout'); bindSet('sTurn', 'turn');
-for (const [id, k] of [['kEsv', 'esv'], ['kNlt', 'nlt'], ['kAb', 'ab']])
+for (const [id, k] of [['kNlt', 'nlt'], ['kAb', 'ab']])
   $(id).addEventListener('change', () => { S.set.keys[k] = $(id).value.trim(); saveSet(); onlineCache.clear(); chapCache.clear(); toast('Key saved on this device'); });
 let abFound = [];
 function renderAb() {
@@ -817,8 +884,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:' && window.top
 }
 
 /* ================= Start ================= */
-applyLook();
-(document.fonts ? document.fonts.ready : Promise.resolve()).then(() => {
+Promise.all([applyLook(), document.fonts ? document.fonts.ready : null]).then(() => {
   L = computeLayout();
   if (!translations().some(t => t.id === S.pos.t)) S.pos.t = 'bsb';
   goTo(S.pos.b, S.pos.c, S.pos.v, S.pos.t);
