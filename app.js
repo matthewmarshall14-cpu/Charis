@@ -320,38 +320,82 @@ function makeScene(v, v2, dir) {
     const W = L.W;
     return { dur: 320, set(p) { a.style.transform = `translateX(${-dir * p * W}px)`; b.style.transform = `translateX(${dir * (1 - p) * W}px)`; } };
   }
-  // Turning leaf
-  const leaf = document.createElement('div'); leaf.className = 'leaf';
-  let base, rect, front, back, a0, a1, origin;
+  // Peeling page: a backward turn is the forward peel played in reverse.
+  const curl = dir > 0 ? makeCurl(v, v2) : makeCurl(v2, v);
+  return { dur: curl.dur, set: (p, lift) => curl.set(dir > 0 ? p : 1 - p, lift) };
+}
+
+/* ---------- Page curl geometry ----------
+   The leaf is lifted by its bottom-right corner C. When the corner is pulled to P,
+   the crease is the perpendicular bisector of C–P. Paper on the corner's side of the
+   crease is folded over: it is reflected across the crease and shows the back of the leaf. */
+function clipHalf(pts, mid, n, corner) {
+  const f = q => (q.x - mid.x) * n.x + (q.y - mid.y) * n.y, inside = q => corner ? f(q) >= 0 : f(q) <= 0, out = [];
+  pts.forEach((a, i) => {
+    const b = pts[(i + 1) % pts.length], fa = f(a), fb = f(b);
+    if (inside(a)) out.push(a);
+    if (inside(a) !== inside(b)) { const t = fa / (fa - fb); out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }); }
+  });
+  return out;
+}
+const polyCss = pts => pts.length > 2 ? `polygon(${pts.map(q => `${q.x.toFixed(1)}px ${q.y.toFixed(1)}px`).join(',')})` : 'polygon(0 0,0 0,0 0)';
+const mk = (cls, ...kids) => { const d = document.createElement('div'); d.className = cls; d.append(...kids); return d; };
+/** A shading strip that starts on the crease and fades out along direction d. */
+function placeStrip(el, mid, d, w, D) {
+  const u = { x: -d.y, y: d.x };
+  el.style.width = w + 'px'; el.style.height = 2 * D + 'px';
+  el.style.transform = `matrix(${d.x},${d.y},${u.x},${u.y},${mid.x - D * u.x},${mid.y - D * u.y})`;
+}
+/** Forward peel from view vA to view vB. set(p, lift): p 0..1, lift = extra px the corner is raised. */
+function makeCurl(vA, vB) {
+  const r = L.spread ? L.rects.right : L.rects.single, W = r.w, H = r.h, D = W + H;
+  let base, front, back;
   if (L.spread) {
-    if (dir > 0) {
-      base = [pageEl(v.C, v.s, 'left', L.rects.left), pageEl(v2.C, v2.s + 1, 'right', L.rects.right)];
-      rect = L.rects.right; front = pageEl(v.C, v.s + 1, 'right front'); back = pageEl(v2.C, v2.s, 'left back');
-      a0 = 0; a1 = -180; origin = 'left center';
-    } else {
-      base = [pageEl(v2.C, v2.s, 'left', L.rects.left), pageEl(v.C, v.s + 1, 'right', L.rects.right)];
-      rect = L.rects.left; front = pageEl(v.C, v.s, 'left front'); back = pageEl(v2.C, v2.s + 1, 'right back');
-      a0 = 0; a1 = 180; origin = 'right center'; leaf.classList.add('from-left');
-    }
+    base = [pageEl(vA.C, vA.s, 'left', L.rects.left), pageEl(vB.C, vB.s + 1, 'right', r)];
+    front = pageEl(vA.C, vA.s + 1, 'right', r);
+    back = pageEl(vB.C, vB.s, 'left back');
   } else {
-    rect = L.rects.single; origin = 'left center';
-    if (dir > 0) { base = [pageEl(v2.C, v2.s, 'single', rect)]; front = pageEl(v.C, v.s, 'single front'); a0 = 0; a1 = -180; }
-    else { base = [pageEl(v.C, v.s, 'single', rect)]; front = pageEl(v2.C, v2.s, 'single front'); a0 = -180; a1 = 0; }
+    base = [pageEl(vB.C, vB.s, 'single', r)];
+    front = pageEl(vA.C, vA.s, 'single', r);
     back = pageEl(null, 0, 'single back');
   }
-  Object.assign(leaf.style, { left: rect.x + 'px', top: rect.y + 'px', width: rect.w + 'px', height: rect.h + 'px', transformOrigin: origin });
-  const gf = document.createElement('div'), gb = document.createElement('div');
-  gf.className = gb.className = 'gloss'; front.append(gf); back.append(gb);
-  leaf.append(front, back);
-  bookEl.replaceChildren(...base, leaf);
+  Object.assign(back.style, { left: 0, top: 0, width: W + 'px', height: H + 'px', transformOrigin: '0 0' });
+  const underStrip = mk('strip under'), frontStrip = mk('strip front'), flapStrip = mk('strip flap');
+  const underWrap = mk('clip', underStrip), frontWrap = mk('clip', frontStrip), flap = mk('flap', back), flapWrap = mk('clip', flapStrip);
+  const layer = mk('curl', underWrap, flap, flapWrap);
+  Object.assign(layer.style, { left: r.x + 'px', top: r.y + 'px', width: W + 'px', height: H + 'px' });
+  front.append(frontWrap);
+  bookEl.replaceChildren(...base, front, layer);
+  const C = { x: W, y: H }, rect = [{ x: 0, y: 0 }, { x: W, y: 0 }, { x: W, y: H }, { x: 0, y: H }];
+  const M = q => ({ x: W - q.x, y: q.y }); // leaf point -> the same point on the leaf's back side
   return {
-    dur: L.spread ? 620 : 520,
-    set(p) {
-      const a = a0 + (a1 - a0) * p, s = Math.abs(Math.sin(a * Math.PI / 180));
-      leaf.style.transform = `rotateY(${a}deg)`;
-      gf.style.opacity = gb.style.opacity = (s * 0.9).toFixed(3);
-      const sh = `0 0 ${Math.round(8 + 30 * s)}px rgba(0,0,0,${(0.08 + 0.22 * s).toFixed(2)})`;
-      front.style.boxShadow = back.style.boxShadow = sh;
+    dur: L.spread ? 760 : 640,
+    set(p, lift = 0) {
+      // The corner travels to the spine-mirrored corner, arcing upward as a hand would lift it.
+      const P = { x: W - 2 * W * p, y: Math.min(H, H - Math.sin(Math.PI * p) * H * 0.16 - lift) };
+      // Paper can't stretch: the corner stays within one page-width of the spine's foot.
+      const sx = P.x, sy = P.y - H, sd = Math.hypot(sx, sy);
+      if (sd > W) { P.x = sx * W / sd; P.y = H + sy * W / sd; }
+      const dx = C.x - P.x, dy = C.y - P.y, len = Math.hypot(dx, dy);
+      if (len < 1) { front.style.clipPath = 'none'; layer.style.visibility = frontWrap.style.visibility = 'hidden'; return; }
+      layer.style.visibility = frontWrap.style.visibility = '';
+      const n = { x: dx / len, y: dy / len }, mid = { x: (C.x + P.x) / 2, y: (C.y + P.y) / 2 };
+      const R = q => { const k = 2 * ((q.x - mid.x) * n.x + (q.y - mid.y) * n.y); return { x: q.x - k * n.x, y: q.y - k * n.y }; };
+      const keep = clipHalf(rect, mid, n, false), fold = clipHalf(rect, mid, n, true);
+      front.style.clipPath = polyCss(keep);
+      const o = R(M({ x: 0, y: 0 })), ex = R(M({ x: 1, y: 0 })), ey = R(M({ x: 0, y: 1 }));
+      back.style.transform = `matrix(${ex.x - o.x},${ex.y - o.y},${ey.x - o.x},${ey.y - o.y},${o.x},${o.y})`;
+      back.style.clipPath = polyCss(fold.map(M));
+      underWrap.style.clipPath = polyCss(fold);
+      frontWrap.style.clipPath = polyCss(keep);
+      flapWrap.style.clipPath = polyCss(fold.map(R));
+      const reach = len / 2, w = clamp(reach * 0.55, 6, 90), fade = clamp(1.25 - p, 0.25, 1);
+      const back_ = { x: -n.x, y: -n.y };
+      placeStrip(underStrip, mid, n, w * 1.4, D);       // shadow the lifted page casts on the page beneath
+      placeStrip(frontStrip, mid, back_, w * 0.5, D);   // the flat page darkens where it bends up
+      placeStrip(flapStrip, mid, back_, w * 1.1, D);    // curvature shading on the folded-over back
+      underStrip.style.opacity = frontStrip.style.opacity = flapStrip.style.opacity = fade.toFixed(3);
+      flap.style.filter = `drop-shadow(${(-n.x * 6).toFixed(1)}px ${(-n.y * 4 + 2).toFixed(1)}px ${(6 + w * 0.15).toFixed(1)}px rgba(0,0,0,${(0.32 * fade).toFixed(2)}))`;
     },
   };
 }
@@ -393,7 +437,7 @@ stage.addEventListener('pointermove', e => {
   }
   if (pd.scene) {
     const dist = (L.spread ? L.pw : L.pw * 0.85);
-    pd.p = clamp(-dx * pd.dir / dist); pd.scene.set(pd.p);
+    pd.p = clamp(-dx * pd.dir / dist); pd.lift = -(e.clientY - pd.y) * 0.8; pd.scene.set(pd.p, pd.lift);
     pd.vx = dx / Math.max(1, performance.now() - pd.t);
   }
 });
@@ -404,7 +448,8 @@ async function endPointer(e, cancelled) {
   if (g.scene) {
     const p = g.p || 0, flick = Math.abs(dx) > 30 && Math.abs(dx) / (performance.now() - g.t) > 0.45;
     const done = !cancelled && (p > 0.28 || flick);
-    await tween(p, done ? 1 : 0, g.scene.dur * (done ? 1 - p : p) + 60, q => g.scene.set(q));
+    const lift = g.lift || 0, to = done ? 1 : 0, span = Math.abs(to - p) || 1;
+    await tween(p, to, g.scene.dur * span + 60, q => g.scene.set(q, lift * Math.abs(to - q) / span));
     if (done) commit(g.v2); else { busy = false; render(); }
     return;
   }

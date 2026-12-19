@@ -74,17 +74,17 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 #book.spread .page.left{border-radius:6px 0 0 6px;background-image:linear-gradient(to left,rgba(0,0,0,.10),rgba(0,0,0,0) 7%)}
 #book.spread .page.right{border-radius:0 6px 6px 0;background-image:linear-gradient(to right,rgba(0,0,0,.12),rgba(0,0,0,0) 7%)}
 
-/* Turning leaf */
-.leaf{position:absolute;transform-style:preserve-3d;will-change:transform;z-index:3}
-.leaf .page{inset:0}
+/* Peeling page */
+.curl{position:absolute;z-index:3;pointer-events:none}
+.curl .flap{position:absolute;inset:0}
+.curl .flap .page{position:absolute}
+.clip{position:absolute;inset:0;pointer-events:none;overflow:visible}
+.strip{position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none}
+.strip.under{background:linear-gradient(to right,rgba(0,0,0,.42),rgba(0,0,0,.14) 35%,rgba(0,0,0,0))}
+.strip.front{background:linear-gradient(to right,rgba(0,0,0,.16),rgba(0,0,0,0))}
+.strip.flap{background:linear-gradient(to right,rgba(0,0,0,.20),rgba(255,255,255,.10) 22%,rgba(0,0,0,.05) 60%,rgba(0,0,0,0))}
+.page.back.blank{background:linear-gradient(to left,rgba(0,0,0,.04),rgba(0,0,0,0) 40%),var(--page)}
 .page.back.blank .win::after{display:none}
-.leaf .back{transform:rotateY(180deg)}
-.leaf .gloss{position:absolute;inset:0;pointer-events:none;opacity:0}
-.leaf .front .gloss{background:linear-gradient(to left,rgba(0,0,0,.28),rgba(0,0,0,0) 60%)}
-.leaf .back .gloss{background:linear-gradient(to right,rgba(0,0,0,.28),rgba(0,0,0,0) 60%)}
-.leaf.from-left .front .gloss{background:linear-gradient(to right,rgba(0,0,0,.28),rgba(0,0,0,0) 60%)}
-.leaf.from-left .back .gloss{background:linear-gradient(to left,rgba(0,0,0,.28),rgba(0,0,0,0) 60%)}
-.under-shade{position:absolute;pointer-events:none;z-index:2;opacity:0}
 .slide-wrap{position:absolute;inset:0;will-change:transform}
 
 /* ---------- Text on the page ---------- */
@@ -147,15 +147,22 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 @media(min-width:620px){.testaments{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px}}
 .testaments h3,.sheet-body h3{font-size:13px;font-weight:600;color:var(--soft);margin:4px 2px 8px}
 .books{display:grid;grid-template-columns:repeat(auto-fill,minmax(68px,1fr));gap:6px}
-.books button{height:48px;padding:0 4px;border-radius:10px;font-weight:600;font-size:14px;color:#fff;line-height:1.1}
-.books button.cur{outline:3px solid var(--ink);outline-offset:1px}
-.cat-law{background:#3b5bdb}.cat-history{background:#0c8599}.cat-wisdom{background:#7048e8}
-.cat-major{background:#c2255c}.cat-minor{background:#e8590c}.cat-gospel{background:#1971c2}
-.cat-acts{background:#2b8a3e}.cat-paul{background:#5c7cfa;}.cat-general{background:#ae3ec9}.cat-prophecy{background:#d6336c}
-:root[data-reader=dark] .books button,:root:not([data-reader]) .books button{filter:none}
+.books button{height:48px;padding:0 4px;border-radius:11px;font-weight:600;font-size:14px;line-height:1.1;
+  color:color-mix(in srgb,var(--c) 28%,#f4f6fb);
+  background:linear-gradient(180deg,rgba(255,255,255,.13),rgba(255,255,255,.02) 46%,rgba(255,255,255,0) 54%),linear-gradient(180deg,rgba(38,41,52,.94),rgba(16,18,24,.96));
+  border:1.5px solid color-mix(in srgb,var(--c) 85%,transparent);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.16),inset 0 0 14px color-mix(in srgb,var(--c) 22%,transparent),0 0 10px -2px color-mix(in srgb,var(--c) 45%,transparent),0 3px 8px rgba(0,0,0,.22);
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);text-shadow:0 1px 1px rgba(0,0,0,.5);transition:box-shadow .15s,transform .1s}
+.books button:hover{box-shadow:inset 0 1px 0 rgba(255,255,255,.2),inset 0 0 18px color-mix(in srgb,var(--c) 34%,transparent),0 0 16px -1px color-mix(in srgb,var(--c) 70%,transparent),0 3px 8px rgba(0,0,0,.22)}
+.books button:active{transform:scale(.96)}
+.books button.cur{color:#fff;border-width:2px;border-color:var(--c);
+  background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.02) 46%,rgba(255,255,255,0) 54%),linear-gradient(180deg,color-mix(in srgb,var(--c) 42%,#1a1c24),color-mix(in srgb,var(--c) 22%,#101218));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 0 0 3px color-mix(in srgb,var(--c) 30%,transparent),0 0 18px color-mix(in srgb,var(--c) 60%,transparent)}
+.cat-law{--c:#5c7cfa}.cat-history{--c:#22b8cf}.cat-wisdom{--c:#b197fc}.cat-major{--c:#f783ac}.cat-minor{--c:#ffa94d}
+.cat-gospel{--c:#ffd43b}.cat-acts{--c:#69db7c}.cat-paul{--c:#4dabf7}.cat-general{--c:#e599f7}.cat-prophecy{--c:#ff6b6b}
 .legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin:14px 2px 0;font-size:12px;color:var(--soft)}
 .legend span{display:inline-flex;align-items:center;gap:6px}
-.legend i{width:10px;height:10px;border-radius:3px;display:inline-block}
+.legend i{width:12px;height:12px;border-radius:4px;display:inline-block;background:#1b1d24;border:2px solid var(--c)}
 .recent{display:flex;gap:6px;overflow-x:auto;margin:-2px -14px 14px;padding:0 14px 2px}
 .recent button{flex:none;border:1.5px solid var(--line);border-radius:99px;min-height:36px;font-size:14px;font-weight:600}
 .nums{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:6px}
