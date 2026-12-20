@@ -12,7 +12,7 @@ const store = {
 };
 
 const DEFAULTS = { theme: 'auto', size: 19, lead: 1.7, font: 'serif', flow: 'lines', layout: 'auto', turn: 'curl',
-  pager: true, immersive: false, menus: 'auto', keys: { nlt: '', ab: '' }, abBibles: [] };
+  pager: true, immersive: false, menus: 'auto', drawer: 'classic', keys: { nlt: '', ab: '' }, abBibles: [] };
 const S = {
   set: Object.assign({}, DEFAULTS, store.get('settings', {})),
   ann: Object.assign({ hl: {}, notes: {}, bm: {} }, store.get('ann', {})),
@@ -836,6 +836,7 @@ function applyLook() {
   const r = document.documentElement, f = fontOf(S.set.font);
   if (S.set.theme === 'auto') r.removeAttribute('data-reader'); else r.dataset.reader = S.set.theme;
   if (S.set.menus === 'auto') r.removeAttribute('data-menus'); else r.dataset.menus = S.set.menus;
+  document.body.classList.toggle('dr-theme', S.set.drawer === 'theme');
   syncMenuMode();
   r.style.setProperty('--text', fontStack(f));
   r.style.setProperty('--size', S.set.size + 'px');
@@ -865,7 +866,7 @@ function syncMenuMode() {
 phoneDark.addEventListener('change', syncMenuMode);
 $('menuMode').onclick = () => { S.set.menus = menusDark() ? 'light' : 'dark'; saveSet(); applyLook(); };
 function fillSettings() {
-  $('sTheme').value = S.set.theme; $('sMenus').value = S.set.menus; $('sSize').value = S.set.size; $('sLead').value = S.set.lead;
+  $('sTheme').value = S.set.theme; $('sMenus').value = S.set.menus; $('sDrawer').value = S.set.drawer; $('sSize').value = S.set.size; $('sLead').value = S.set.lead;
   renderFonts(); $('sFlow').value = S.set.flow; $('sLayout').value = S.set.layout; $('sTurn').value = S.set.turn;
   $('sPager').checked = S.set.pager; $('sImm').checked = S.set.immersive;
   $('kNlt').value = S.set.keys.nlt; $('kAb').value = S.set.keys.ab;
@@ -874,7 +875,7 @@ function fillSettings() {
 const bindSet = (id, k, num) => $(id).addEventListener('input', () => {
   S.set[k] = num ? +$(id).value : $(id).value; saveSet(); applyLook(); relayoutSoon();
 });
-bindSet('sTheme', 'theme'); bindSet('sMenus', 'menus'); bindSet('sSize', 'size', 1); bindSet('sLead', 'lead', 1);
+bindSet('sTheme', 'theme'); bindSet('sMenus', 'menus'); bindSet('sDrawer', 'drawer'); bindSet('sSize', 'size', 1); bindSet('sLead', 'lead', 1);
 bindSet('sFlow', 'flow'); bindSet('sLayout', 'layout'); bindSet('sTurn', 'turn');
 for (const [id, k] of [['sPager', 'pager'], ['sImm', 'immersive']])
   $(id).addEventListener('change', () => { S.set[k] = $(id).checked; saveSet(); applyChrome(); if (k === 'immersive') enterFullscreen(); });
