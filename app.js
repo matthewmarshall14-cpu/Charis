@@ -861,18 +861,19 @@ function applyChrome() {
   const cl = document.body.classList;
   cl.toggle('no-pager', !S.set.pager);
   cl.toggle('immersive', !!S.set.immersive);
-  if (!S.set.immersive) { showTopBar(false); leaveFullscreen(); }
+  if (!S.set.immersive) showTopBar(false);
   if (L) relayoutSoon(); // not on first load: the opening layout reads these settings itself
 }
-// Immersive mode also hides the phone's status and navigation bars. Browsers allow that only
-// in answer to a tap, so it is asked for when the switch is flipped and again on the next tap
-// after the phone has brought the bars back (for example after leaving the app and returning).
+// The installed app keeps the phone's status and navigation bars hidden. The manifest asks for
+// full screen at launch; where the phone brings the bars back (for example after leaving the app
+// and returning), the next tap hides them again, since browsers allow that only in answer to a tap.
+// In an ordinary browser tab this happens only in immersive mode.
+const installed = matchMedia('(display-mode: standalone), (display-mode: fullscreen)');
 function enterFullscreen() {
   const d = document.documentElement;
-  if (!S.set.immersive || document.fullscreenElement || !d.requestFullscreen) return;
+  if (document.fullscreenElement || !d.requestFullscreen || !(installed.matches || S.set.immersive)) return;
   d.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
 }
-function leaveFullscreen() { if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {}); }
 addEventListener('pointerdown', enterFullscreen, true);
 function showTopBar(on) {
   document.body.classList.toggle('bars-up', on);
