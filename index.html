@@ -51,9 +51,6 @@
   <button class="icon" id="searchBtn" aria-label="Search">
     <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
   </button>
-  <button class="icon" id="setBtn" aria-label="Settings">
-    <svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
-  </button>
 </header>
 
 <main id="stage" aria-live="polite">
@@ -66,6 +63,9 @@
   <div id="progress"><div id="pageInfo"></div><div id="bar"><i></i></div></div>
   <button class="icon" id="nextBtn" aria-label="Next page"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
 </footer>
+
+<!-- Immersive mode: the only control left on screen; shows or hides the top bar -->
+<button id="immBtn" aria-label="Show top bar" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg></button>
 
 <div id="appScrim" aria-hidden="true"></div>
 </div>
@@ -124,6 +124,10 @@
       <select id="sLayout"><option value="auto">Automatic (two pages when unfolded)</option><option value="single">Always one page</option><option value="spread">Always two pages</option></select></label>
     <label class="row">Page turn
       <select id="sTurn"><option value="curl">Turning page</option><option value="slide">Slide</option><option value="none">Instant</option></select></label>
+    <label class="row">Page indicator at the bottom
+      <input id="sPager" type="checkbox" class="switch"></label>
+    <label class="row"><span>Immersive mode<small class="sub">Pages only. Tap the small arrow at the top right to show the top bar.</small></span>
+      <input id="sImm" type="checkbox" class="switch"></label>
     <h3>Online translations</h3>
     <p class="hint">NIV, NLT and CSB are copyrighted, so the app loads them through API.Bible with your own free key. Keys stay on this device.</p>
     <label class="row col">NLT key, from api.nlt.to
@@ -145,7 +149,7 @@
   <div class="card">
     <h2 id="noteRef"></h2>
     <textarea id="noteText" rows="7" placeholder="Write a note on this verse…"></textarea>
-    <div class="btns"><button id="noteDel" class="quiet">Delete</button><span class="grow"></span><button id="noteCancel" class="quiet">Cancel</button><button id="noteSave" class="pill solid">Save</button></div>
+    <div class="btns"><button id="noteDel" class="quiet">Delete</button><button id="noteGo" class="quiet" hidden>Go to verse</button><span class="grow"></span><button id="noteCancel" class="quiet">Cancel</button><button id="noteSave" class="pill solid">Save</button></div>
   </div>
 </div>
 

@@ -12,7 +12,7 @@ const store = {
 };
 
 const DEFAULTS = { theme: 'auto', size: 19, lead: 1.7, font: 'serif', flow: 'lines', layout: 'auto', turn: 'curl',
-  keys: { nlt: '', ab: '' }, abBibles: [] };
+  pager: true, immersive: false, keys: { nlt: '', ab: '' }, abBibles: [] };
 const S = {
   set: Object.assign({}, DEFAULTS, store.get('settings', {})),
   ann: Object.assign({ hl: {}, notes: {}, bm: {} }, store.get('ann', {})),
@@ -466,6 +466,7 @@ function tap(e) {
   const vs = e.target.closest('.v');
   if (vs) { toggleSel(+vs.dataset.v); return; }
   if (S.sel.size) clearSel();
+  else if (document.body.classList.contains('bars-up')) showTopBar(false);
 }
 
 $('prevBtn').onclick = () => turn(-1);
@@ -552,25 +553,54 @@ $('vbCopy').onclick = async () => {
 };
 $('vbClear').onclick = clearSel;
 
-let noteKey = null;
-function openNote() {
-  const C = view.C, vs = selList(); noteKey = `${C.b}.${C.c}.${vs[0]}`;
-  const n = S.ann.notes[noteKey];
-  $('noteRef').textContent = refLabel(C.b, C.c, vs);
+// The note being edited: { key, b, c, v, to, lib }. lib = opened from the Library rather than the page.
+let noteCtx = null, skipPop = false;
+function openNote(fromLib) {
+  if (fromLib) {
+    const n = S.ann.notes[fromLib], [b, c, v] = fromLib.split('.').map(Number);
+    noteCtx = { key: fromLib, b, c, v, to: (n && n.to) || v, lib: true };
+  } else {
+    const C = view.C, vs = selList();
+    noteCtx = { key: `${C.b}.${C.c}.${vs[0]}`, b: C.b, c: C.c, v: vs[0], to: vs[vs.length - 1], lib: false };
+  }
+  const n = S.ann.notes[noteCtx.key], vs = [];
+  for (let v = noteCtx.v; v <= noteCtx.to; v++) vs.push(v);
+  $('noteRef').textContent = refLabel(noteCtx.b, noteCtx.c, vs);
   $('noteText').value = n ? n.text : '';
-  $('noteDel').hidden = !n;
-  $('noteDlg').hidden = false; hideBar();
-  setTimeout(() => $('noteText').focus(), 50);
+  $('noteDel').hidden = !n; $('noteGo').hidden = !noteCtx.lib;
+  $('noteDlg').hidden = false; hideBar(); fitNote();
+  try { history.pushState({ note: 1 }, ''); } catch {}
+  // From the Library the note is opened to read first, so the keyboard stays down until the text is tapped.
+  if (!noteCtx.lib) setTimeout(() => $('noteText').focus(), 50);
 }
-$('vbNote').onclick = openNote;
-$('noteCancel').onclick = () => { $('noteDlg').hidden = true; clearSel(); };
-$('noteDel').onclick = () => { delete S.ann.notes[noteKey]; saveAnn(); $('noteDlg').hidden = true; clearSel(); refreshChapter(); toast('Note deleted'); };
+function fitNote() {
+  const ta = $('noteText'); ta.style.height = 'auto';
+  ta.style.height = Math.min(ta.scrollHeight + 4, innerHeight * 0.62) + 'px';
+}
+$('noteText').addEventListener('input', fitNote);
+// Close the dialog. done: the note changed, so redraw what shows it.
+function closeNote(done) {
+  if ($('noteDlg').hidden) return;
+  $('noteDlg').hidden = true;
+  const ctx = noteCtx;
+  if (ctx && !ctx.lib) clearSel();
+  if (done) { refreshChapter(); if (ctx && ctx.lib && !$('lib').hidden) renderLib(); }
+  if (history.state?.note) { skipPop = true; try { history.back(); } catch { skipPop = false; } }
+}
+$('vbNote').onclick = () => openNote();
+$('noteCancel').onclick = () => closeNote();
+$('noteDel').onclick = () => { delete S.ann.notes[noteCtx.key]; saveAnn(); closeNote(true); toast('Note deleted'); };
 $('noteSave').onclick = () => {
-  const text = $('noteText').value.trim(), C = view.C, vs = selList();
-  if (text) S.ann.notes[noteKey] = { text, ts: Date.now(), to: vs[vs.length - 1], snip: vs.map(v => verseText(C, v)).join(' ').slice(0, 240) };
-  else delete S.ann.notes[noteKey];
-  saveAnn(); $('noteDlg').hidden = true; clearSel(); refreshChapter(); if (text) toast('Note saved');
+  const text = $('noteText').value.trim(), ctx = noteCtx, old = S.ann.notes[ctx.key];
+  if (text) {
+    let snip = old && old.snip;
+    if (!ctx.lib || !snip) { const C = view.C; if (C && C.b === ctx.b && C.c === ctx.c) { const vs = []; for (let v = ctx.v; v <= ctx.to; v++) vs.push(verseText(C, v)); snip = vs.join(' ').slice(0, 240); } }
+    S.ann.notes[ctx.key] = { text, ts: Date.now(), to: ctx.to, snip: snip || '' };
+  } else delete S.ann.notes[ctx.key];
+  saveAnn(); closeNote(true); if (text) toast('Note saved');
 };
+// Let the dialog's history step finish before the Library's own one is undone.
+$('noteGo').onclick = () => { const { b, c, v } = noteCtx; closeNote(); setTimeout(() => { closeSheets(); goTo(b, c, v, S.pos.t, true); }, 80); };
 
 /* ================= Sheets ================= */
 const openSheets = () => [...document.querySelectorAll('.sheet:not([hidden])')];
@@ -587,19 +617,22 @@ function closeSheets(silent) {
   if (had && !silent) try { if (history.state?.sheet) history.back(); } catch {}
 }
 function closeTop() {
-  if (!$('noteDlg').hidden) { $('noteDlg').hidden = true; return true; }
+  if (!$('noteDlg').hidden) { closeNote(); return true; }
   if (drawerOpen()) { closeDrawer(); return true; }
   if (openSheets().length) { closeSheets(); return true; }
   return false;
 }
-addEventListener('popstate', () => { closeDrawer(true); openSheets().forEach(s => (s.hidden = true)); $('scrim').hidden = true; $('noteDlg').hidden = true; });
+addEventListener('popstate', () => {
+  if (skipPop) { skipPop = false; return; }
+  // Back with a note open closes just the note, leaving the Library (or page) beneath it.
+  if (!$('noteDlg').hidden) { $('noteDlg').hidden = true; if (noteCtx && !noteCtx.lib) clearSel(); return; }
+  closeDrawer(true); openSheets().forEach(s => (s.hidden = true)); $('scrim').hidden = true; $('noteDlg').hidden = true; });
 document.querySelectorAll('[data-close]').forEach(b => (b.onclick = () => closeSheets()));
 $('scrim').onclick = () => closeSheets();
 $('refBtn').onclick = () => openDrawer();
 $('menuBtn').onclick = () => (drawerOpen() ? closeDrawer() : openDrawer());
 $('transBtn').onclick = () => openSheet('trans');
 $('searchBtn').onclick = () => openSheet('search');
-$('setBtn').onclick = () => openSheet('settings');
 
 /* ---------- Slide-out menu with the books of the Bible ---------- */
 const drawer = $('drawer');
@@ -713,7 +746,10 @@ function renderLib() {
 }
 let libRows = [];
 addEventListener('claude:export', e => { try { e.detail.setRows('#libBody', libRows); } catch {} });
-$('libBody').onclick = e => { const b = e.target.closest('[data-b]'); if (!b) return; closeSheets(); goTo(+b.dataset.b, +b.dataset.c, +b.dataset.v, S.pos.t, libTab !== 'hist'); };
+$('libBody').onclick = e => {
+  const b = e.target.closest('[data-b]'); if (!b) return;
+  if (libTab === 'notes') return openNote(`${b.dataset.b}.${b.dataset.c}.${b.dataset.v}`);
+  closeSheets(); goTo(+b.dataset.b, +b.dataset.c, +b.dataset.v, S.pos.t, libTab !== 'hist'); };
 
 /* ---------- Search ---------- */
 function findBook(s) {
@@ -807,6 +843,7 @@ $('sFont').onclick = e => {
 function fillSettings() {
   $('sTheme').value = S.set.theme; $('sSize').value = S.set.size; $('sLead').value = S.set.lead;
   renderFonts(); $('sFlow').value = S.set.flow; $('sLayout').value = S.set.layout; $('sTurn').value = S.set.turn;
+  $('sPager').checked = S.set.pager; $('sImm').checked = S.set.immersive;
   $('kNlt').value = S.set.keys.nlt; $('kAb').value = S.set.keys.ab;
   renderAb();
 }
@@ -815,6 +852,21 @@ const bindSet = (id, k, num) => $(id).addEventListener('input', () => {
 });
 bindSet('sTheme', 'theme'); bindSet('sSize', 'size', 1); bindSet('sLead', 'lead', 1);
 bindSet('sFlow', 'flow'); bindSet('sLayout', 'layout'); bindSet('sTurn', 'turn');
+for (const [id, k] of [['sPager', 'pager'], ['sImm', 'immersive']])
+  $(id).addEventListener('change', () => { S.set[k] = $(id).checked; saveSet(); applyChrome(); });
+// Which bars are on screen. The stage is resized by the layout, and the ResizeObserver repaginates it.
+function applyChrome() {
+  const cl = document.body.classList;
+  cl.toggle('no-pager', !S.set.pager);
+  cl.toggle('immersive', !!S.set.immersive);
+  if (!S.set.immersive) showTopBar(false);
+}
+function showTopBar(on) {
+  document.body.classList.toggle('bars-up', on);
+  const b = $('immBtn'); b.setAttribute('aria-expanded', on); b.setAttribute('aria-label', on ? 'Hide top bar' : 'Show top bar');
+}
+$('immBtn').onclick = () => showTopBar(!document.body.classList.contains('bars-up'));
+applyChrome();
 for (const [id, k] of [['kNlt', 'nlt'], ['kAb', 'ab']])
   $(id).addEventListener('change', () => { S.set.keys[k] = $(id).value.trim(); saveSet(); onlineCache.clear(); chapCache.clear(); toast('Key saved on this device'); });
 let abFound = [];
