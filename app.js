@@ -853,8 +853,12 @@ $('importBtn').onclick = () => {
   if (ta.hidden) { ta.hidden = false; ta.focus(); return; }
   try {
     const j = JSON.parse(ta.value); const a = j.ann || j;
+    // A backup can list entries to take out first, e.g. an older import it supersedes.
+    let removed = 0;
+    for (const k of ['hl', 'notes', 'bm']) for (const key of (j.remove && j.remove[k]) || []) if (S.ann[k][key]) { delete S.ann[k][key]; removed++; }
     for (const k of ['hl', 'notes', 'bm']) Object.assign(S.ann[k], a[k] || {});
-    saveAnn(); ta.value = ''; ta.hidden = true; refreshChapter(); toast('Backup restored');
+    saveAnn(); ta.value = ''; ta.hidden = true; refreshChapter();
+    toast(removed ? `Backup restored, ${removed} older entr${removed === 1 ? 'y' : 'ies'} replaced` : 'Backup restored');
   } catch { toast('That backup could not be read'); }
 };
 $('aboutText').textContent = 'Charis. BSB text: Berean Standard Bible, public domain. KJV and ASV: public domain.';
