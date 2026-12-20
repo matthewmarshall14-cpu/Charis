@@ -60,20 +60,15 @@ body.drawer-open #drawer{transform:none;opacity:1}
 .dr-menu button+button::before{content:"";position:absolute;top:0;left:70px;right:0;border-top:1px solid rgba(255,255,255,.08)}
 .dr-menu button:hover,.dr-book:hover,.dr-ch button:hover{background:rgba(255,255,255,.05)}
 .dr-menu svg{width:26px;height:26px;stroke-width:1.9}
-.dr-books-head{display:flex;align-items:center;justify-content:space-between;padding:22px 14px 14px 22px;border-bottom:1px solid rgba(255,255,255,.09)}
-.dr-books-head h2{margin:0;font-size:17px;font-weight:600;color:#cfa95c}
-.dr-modes{display:flex;gap:2px}
-.dr-modes button{width:44px;padding:0;display:grid;place-items:center;color:rgba(232,189,94,.38)}
-.dr-modes button.on{color:var(--gold)}
-.dr-modes svg{fill:currentColor;stroke:none;width:26px;height:26px}
-#drBooks{padding:6px 10px}
-.dr-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 6px}
-.dr-row.one{grid-template-columns:minmax(0,1fr)}
-.dr-testaments span{font-size:12px;font-weight:600;color:rgba(232,189,94,.55);padding:10px 14px 2px;text-align:right}
-.dr-testaments span+span{text-align:left}
-#drBooks h3{font-size:12px;font-weight:600;color:rgba(232,189,94,.55);margin:14px 14px 2px}
-.dr-book{display:flex;align-items:center;gap:10px;min-height:46px;padding:0 12px;border-radius:10px;font-size:18px;font-weight:500;color:rgba(232,189,94,.74)!important;white-space:nowrap}
-.dr-book.r{justify-content:flex-end}
+/* Old and New Testament tabs that stay at the top of the menu while its book list scrolls */
+.dr-tabs{position:sticky;top:calc(-16px - var(--safe-t));padding-top:var(--safe-t);z-index:2;display:grid;grid-template-columns:1fr 1fr;margin-top:10px;background:#2c353e;
+  border-bottom:1px solid rgba(255,255,255,.09);box-shadow:0 8px 14px -12px rgba(0,0,0,.6)}
+.dr-tabs button{min-height:54px;font-size:16px;font-weight:600;color:rgba(232,189,94,.5)!important;transition:color .2s}
+.dr-tabs button.on{color:var(--gold)!important}
+.dr-bar{position:absolute;left:0;bottom:-1px;width:50%;height:2.5px;border-radius:2px;background:var(--gold);transform:translateX(calc(var(--p,0) * 100%))}
+#drBooks{padding:10px 10px 6px}
+.dr-div{border:0;border-top:1px solid rgba(232,189,94,.22);margin:16px 12px}
+.dr-book{display:flex;align-items:center;gap:14px;width:100%;min-height:48px;padding:0 14px;border-radius:10px;font-size:19px;font-weight:500;text-align:left;color:rgba(232,189,94,.74)!important;white-space:nowrap}
 .dr-book.here{color:var(--gold)!important}
 .dr-book.open{color:#f7d585!important;font-weight:700}
 .dr-book i{flex:none;width:7px;height:7px;border-radius:50%;background:var(--c);box-shadow:0 0 6px var(--c)}
@@ -198,6 +193,13 @@ body.immersive.bars-up #immBtn svg{transform:rotate(180deg)}
 .vb-actions .quiet{margin-left:auto;background:none;color:var(--accent)}
 
 /* ---------- Sheets ---------- */
+/* The Menus setting: light or dark sheets over any page theme (Paper's colours stay on the pages) */
+:root[data-menus] :is(.sheet,#noteDlg){--desk:light-dark(#eceae6,#0b0b0c);--chrome:light-dark(#ffffff,#161616);--line:light-dark(#e3e1dc,#2a2a2a);
+  --page:light-dark(#ffffff,#1b1b1b);--ink:light-dark(#1b1b1d,#e9e6df);--soft:light-dark(#6b6a67,#9b9890);color:var(--ink)}
+:root[data-menus=light] :is(.sheet,#noteDlg){color-scheme:light}
+:root[data-menus=dark] :is(.sheet,#noteDlg){color-scheme:dark}
+#menuMode .sun,#menuMode.dark .moon{display:none}
+#menuMode.dark .sun{display:block}
 #scrim{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:29}
 .sheet{position:fixed;z-index:30;inset:0;background:var(--chrome);display:flex;flex-direction:column;animation:sheetIn .2s ease-out}
 @keyframes sheetIn{from{transform:translateY(16px);opacity:0}}

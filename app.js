@@ -12,7 +12,7 @@ const store = {
 };
 
 const DEFAULTS = { theme: 'auto', size: 19, lead: 1.7, font: 'serif', flow: 'lines', layout: 'auto', turn: 'curl',
-  pager: true, immersive: false, keys: { nlt: '', ab: '' }, abBibles: [] };
+  pager: true, immersive: false, menus: 'auto', keys: { nlt: '', ab: '' }, abBibles: [] };
 const S = {
   set: Object.assign({}, DEFAULTS, store.get('settings', {})),
   ann: Object.assign({ hl: {}, notes: {}, bm: {} }, store.get('ann', {})),
@@ -631,21 +631,23 @@ addEventListener('popstate', () => {
   closeDrawer(true); openSheets().forEach(s => (s.hidden = true)); $('scrim').hidden = true; $('noteDlg').hidden = true; });
 document.querySelectorAll('[data-close]').forEach(b => (b.onclick = () => closeSheets()));
 $('scrim').onclick = () => closeSheets();
-$('refBtn').onclick = () => openDrawer();
+$('refBtn').onclick = () => openDrawer(true);
 $('menuBtn').onclick = () => (drawerOpen() ? closeDrawer() : openDrawer());
 $('transBtn').onclick = () => openSheet('trans');
 $('searchBtn').onclick = () => openSheet('search');
 
 /* ---------- Slide-out menu with the books of the Bible ---------- */
 const drawer = $('drawer');
-let drOpen = null, drMode = store.get('drMode', 'cols');
+let drOpen = null;
 const drawerOpen = () => document.body.classList.contains('drawer-open');
-function openDrawer() {
+function openDrawer(books) {
   closeSheets(true); clearSel();
-  drOpen = view ? view.C.b : S.pos.b;
+  drOpen = null;
   renderDrawer();
   document.body.classList.add('drawer-open'); drawer.inert = false; $('menuBtn').setAttribute('aria-expanded', 'true');
-  $('drBooks').querySelector('.dr-book.open')?.scrollIntoView({ block: 'center' });
+  // From the reference at the top: straight to the books, the current one in view. From the menu button: the menu first.
+  if (books) drawer.querySelector('.dr-book.here')?.scrollIntoView({ block: 'center' }); else drawer.scrollTop = 0;
+  spyTabs();
   try { if (!history.state?.sheet) history.pushState({ sheet: 1 }, ''); } catch {}
 }
 function closeDrawer(silent) {
@@ -653,29 +655,33 @@ function closeDrawer(silent) {
   document.body.classList.remove('drawer-open'); drawer.inert = true; $('menuBtn').setAttribute('aria-expanded', 'false');
   if (!silent) try { if (history.state?.sheet) history.back(); } catch {}
 }
+// One list of all 66 books, Old Testament then New, as in the ESV app; a tap on a book opens its chapters under it.
 function renderDrawer() {
   const cur = view ? view.C : { b: S.pos.b, c: S.pos.c };
-  const book = (b, side) => `<button class="dr-book ${side}${b.i === drOpen ? ' open' : ''}${b.i === cur.b ? ' here' : ''}" data-b="${b.i}" aria-expanded="${b.i === drOpen}">` +
-    (side === 'r' ? `${esc(b.name)}<i class="cat-${b.cat}" title="${esc(CATS[b.cat].label)}"></i>` : `<i class="cat-${b.cat}" title="${esc(CATS[b.cat].label)}"></i>${esc(b.name)}`) + '</button>';
   const chapters = b => `<div class="dr-ch" role="group" aria-label="${esc(b.name)} chapters">` +
     Array.from({ length: b.chapters }, (_, i) => `<button data-b="${b.i}" data-c="${i + 1}"${b.i === cur.b && i + 1 === cur.c ? ' class="here" aria-current="true"' : ''}>${i + 1}</button>`).join('') + '</div>';
-  let h = '';
-  if (drMode === 'cols') {
-    h = '<div class="dr-row dr-testaments"><span>Old Testament</span><span>New Testament</span></div>';
-    for (let i = 0; i < 39; i++) {
-      const ot = BOOKS[i], nt = i < 27 ? BOOKS[39 + i] : null;
-      h += `<div class="dr-row">${book(ot, 'r')}${nt ? book(nt, 'l') : '<span></span>'}</div>`;
-      const ex = [ot, nt].find(b => b && b.i === drOpen);
-      if (ex) h += chapters(ex);
-    }
-  } else {
-    h = BOOKS.map(b => (b.i === 0 ? '<h3>Old Testament</h3>' : b.i === 39 ? '<h3>New Testament</h3>' : '') +
-      `<div class="dr-row one">${book(b, 'l')}</div>` + (b.i === drOpen ? chapters(b) : '')).join('');
-  }
-  $('drBooks').innerHTML = h;
-  $('drBooks').className = drMode;
-  drawer.querySelectorAll('[data-mode]').forEach(m => m.classList.toggle('on', m.dataset.mode === drMode));
+  $('drBooks').innerHTML = BOOKS.map(b => (b.i === 39 ? '<hr class="dr-div">' : '') +
+    `<button class="dr-book${b.i === drOpen ? ' open' : ''}${b.i === cur.b ? ' here' : ''}" data-b="${b.i}" aria-expanded="${b.i === drOpen}">` +
+    `<i class="cat-${b.cat}" title="${esc(CATS[b.cat].label)}"></i>${esc(b.name)}</button>` + (b.i === drOpen ? chapters(b) : '')).join('');
 }
+// Where a part of the list sits in the menu's own scrolling.
+const drTop = el => el.getBoundingClientRect().top - drawer.getBoundingClientRect().top + drawer.scrollTop;
+// The underline slides from Old to New Testament as the New Testament comes up under the tabs.
+function spyTabs() {
+  const tabs = drawer.querySelector('.dr-tabs'), div = drawer.querySelector('.dr-div'); if (!div) return;
+  const line = drawer.scrollTop + tabs.offsetHeight, nt = drTop(div), run = 160;
+  let p = Math.min(1, Math.max(0, (line - (nt - run)) / run));
+  if (drawer.scrollTop + drawer.clientHeight >= drawer.scrollHeight - 2 && drTop(tabs) - drawer.scrollTop <= 1 && line > nt - run) p = 1;
+  tabs.style.setProperty('--p', p.toFixed(3));
+  tabs.querySelectorAll('[data-t]').forEach((t, i) => { const on = (p >= .5) === (i === 1); t.classList.toggle('on', on); t.setAttribute('aria-selected', on); });
+}
+drawer.addEventListener('scroll', spyTabs, { passive: true });
+drawer.querySelector('.dr-tabs').onclick = e => {
+  const t = e.target.closest('[data-t]'); if (!t) return;
+  const tabs = drawer.querySelector('.dr-tabs'), b = drawer.querySelector(`.dr-book[data-b="${t.dataset.t}"]`);
+  const to = t.dataset.t === '0' ? drTop($('drBooks')) - tabs.offsetHeight : drTop(b) - tabs.offsetHeight - 8;
+  drawer.scrollTo({ top: to, behavior: reduced.matches ? 'auto' : 'smooth' });
+};
 $('drBooks').onclick = e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.c) { closeDrawer(); return goTo(+t.dataset.b, +t.dataset.c); }
@@ -683,11 +689,14 @@ $('drBooks').onclick = e => {
   drOpen = drOpen === b ? null : b;
   renderDrawer();
   const ch = $('drBooks').querySelector('.dr-ch');
-  if (ch) ch.scrollIntoView({ block: 'nearest', behavior: reduced.matches ? 'auto' : 'smooth' });
-};
-drawer.querySelector('.dr-modes').onclick = e => {
-  const m = e.target.closest('[data-mode]'); if (!m) return;
-  drMode = m.dataset.mode; store.set('drMode', drMode); renderDrawer();
+  if (ch) {
+    // Keep the book's name in view under the tabs, with as many chapters below it as fit.
+    const head = $('drBooks').querySelector('.dr-book.open'), tabsH = drawer.querySelector('.dr-tabs').offsetHeight;
+    const top = drTop(head) - tabsH - 4, bottom = drTop(ch) + ch.offsetHeight + 12 - drawer.clientHeight;
+    const to = Math.min(top, Math.max(drawer.scrollTop, bottom));
+    if (to !== drawer.scrollTop) drawer.scrollTo({ top: to, behavior: reduced.matches ? 'auto' : 'smooth' });
+  }
+  spyTabs();
 };
 drawer.querySelector('.dr-menu').onclick = e => {
   const g = e.target.closest('[data-go]')?.dataset.go; if (!g) return;
@@ -826,6 +835,8 @@ function ensureFont(f) {
 function applyLook() {
   const r = document.documentElement, f = fontOf(S.set.font);
   if (S.set.theme === 'auto') r.removeAttribute('data-reader'); else r.dataset.reader = S.set.theme;
+  if (S.set.menus === 'auto') r.removeAttribute('data-menus'); else r.dataset.menus = S.set.menus;
+  syncMenuMode();
   r.style.setProperty('--text', fontStack(f));
   r.style.setProperty('--size', S.set.size + 'px');
   r.style.setProperty('--lead', S.set.lead);
@@ -842,8 +853,19 @@ $('sFont').onclick = e => {
   S.set.font = b.dataset.f; saveSet(); applyLook(); relayoutSoon();
   $('sFont').querySelectorAll('[data-f]').forEach(x => x.setAttribute('aria-checked', x === b));
 };
+// Menus (Settings, Library, Search, Translation, notes) can be light or dark whatever the pages are.
+const phoneDark = matchMedia('(prefers-color-scheme: dark)');
+const menusDark = () => S.set.menus !== 'auto' ? S.set.menus === 'dark'
+  : S.set.theme === 'auto' ? phoneDark.matches : S.set.theme === 'dark';
+function syncMenuMode() {
+  const d = menusDark(), b = $('menuMode');
+  b.classList.toggle('dark', d); b.setAttribute('aria-label', d ? 'Menus in light mode' : 'Menus in dark mode');
+  if ($('sMenus')) $('sMenus').value = S.set.menus;
+}
+phoneDark.addEventListener('change', syncMenuMode);
+$('menuMode').onclick = () => { S.set.menus = menusDark() ? 'light' : 'dark'; saveSet(); applyLook(); };
 function fillSettings() {
-  $('sTheme').value = S.set.theme; $('sSize').value = S.set.size; $('sLead').value = S.set.lead;
+  $('sTheme').value = S.set.theme; $('sMenus').value = S.set.menus; $('sSize').value = S.set.size; $('sLead').value = S.set.lead;
   renderFonts(); $('sFlow').value = S.set.flow; $('sLayout').value = S.set.layout; $('sTurn').value = S.set.turn;
   $('sPager').checked = S.set.pager; $('sImm').checked = S.set.immersive;
   $('kNlt').value = S.set.keys.nlt; $('kAb').value = S.set.keys.ab;
@@ -852,7 +874,7 @@ function fillSettings() {
 const bindSet = (id, k, num) => $(id).addEventListener('input', () => {
   S.set[k] = num ? +$(id).value : $(id).value; saveSet(); applyLook(); relayoutSoon();
 });
-bindSet('sTheme', 'theme'); bindSet('sSize', 'size', 1); bindSet('sLead', 'lead', 1);
+bindSet('sTheme', 'theme'); bindSet('sMenus', 'menus'); bindSet('sSize', 'size', 1); bindSet('sLead', 'lead', 1);
 bindSet('sFlow', 'flow'); bindSet('sLayout', 'layout'); bindSet('sTurn', 'turn');
 for (const [id, k] of [['sPager', 'pager'], ['sImm', 'immersive']])
   $(id).addEventListener('change', () => { S.set[k] = $(id).checked; saveSet(); applyChrome(); if (k === 'immersive') enterFullscreen(); });
@@ -957,6 +979,12 @@ if ('serviceWorker' in navigator && location.protocol === 'https:' && window.top
 Promise.all([applyLook(), document.fonts ? document.fonts.ready : null]).then(() => {
   L = computeLayout();
   if (!translations().some(t => t.id === S.pos.t)) S.pos.t = 'bsb';
+  // A link such as ?go=58.1.17 (from the home-screen widget) opens that verse: book index, chapter, verse.
+  const go = (new URLSearchParams(location.search).get('go') || '').split('.').map(Number);
+  if (go.length === 3 && BOOKS[go[0]] && go[1] >= 1 && go[1] <= BOOKS[go[0]].chapters && go[2] >= 1) {
+    try { history.replaceState(history.state, '', location.pathname); } catch {}
+    S.pos.b = go[0]; S.pos.c = go[1]; S.pos.v = go[2];
+  }
   goTo(S.pos.b, S.pos.c, S.pos.v, S.pos.t);
 });
 }

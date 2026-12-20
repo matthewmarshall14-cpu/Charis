@@ -1,5 +1,5 @@
 // Offline support: keeps the app and the built-in translations on the phone.
-const CACHE = 'charis-v6';
+const CACHE = 'charis-v7';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'books.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'data/bsb.json'];
 
@@ -23,7 +23,7 @@ self.addEventListener('fetch', e => {
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     if (codeFile) {
-      try { const r = await fetch(e.request); if (r.ok) cache.put(e.request, r.clone()); return r; }
+      try { const r = await fetch(e.request); if (r.ok && !url.search) cache.put(e.request, r.clone()); return r; }
       catch { return (await cache.match(e.request)) || (await cache.match('index.html')); }
     }
     const hit = await cache.match(e.request);
