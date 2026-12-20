@@ -1,5 +1,5 @@
 // Offline support: keeps the app and the built-in translations on the phone.
-const CACHE = 'charis-v3';
+const CACHE = 'charis-v4';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'books.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'data/bsb.json'];
 

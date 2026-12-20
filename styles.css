@@ -285,3 +285,6 @@ textarea{width:100%;border:1.5px solid var(--line);border-radius:12px;padding:10
 #noteText{width:100%;box-sizing:border-box;resize:none}
 /* Keep the right-hand running head clear of the immersive-mode arrow */
 body.immersive .page:not(.left) .run.top>:last-child{margin-right:24px}
+/* Immersive: no desk, no rounded book edges; the page colour fills the screen, cut-outs included */
+body.immersive #app{background:var(--page)}
+body.immersive #book.spread .page{box-shadow:none;border-radius:0}

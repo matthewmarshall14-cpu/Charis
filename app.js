@@ -139,21 +139,23 @@ let L = null;
 function computeLayout() {
   const W = stage.clientWidth, H = stage.clientHeight;
   const spread = S.set.layout === 'spread' || (S.set.layout === 'auto' && W >= 640 && W > H * 0.72);
-  const m = spread ? clamp(Math.round(W * 0.025), 10, 28) : 0;
+  // Immersive mode: the pages run to the edges of the screen, with no desk around them.
+  const imm = !!S.set.immersive;
+  const m = spread && !imm ? clamp(Math.round(W * 0.025), 10, 28) : 0;
   let pw, ph = H - 2 * m, rects;
   if (spread) {
-    pw = Math.min(Math.floor((W - 2 * m) / 2), 640);
+    pw = imm ? Math.floor(W / 2) : Math.min(Math.floor((W - 2 * m) / 2), 640);
     const x = Math.round(W / 2);
     rects = { left: { x: x - pw, y: m, w: pw, h: ph }, right: { x, y: m, w: pw, h: ph } };
   } else {
-    pw = Math.min(W, 720);
+    pw = imm ? W : Math.min(W, 720);
     rects = { single: { x: Math.round((W - pw) / 2), y: 0, w: pw, h: ph } };
   }
   const padX = Math.round(clamp(pw * 0.075, 20, 52));
   const padTop = 46, padBot = 42;
   const cw = pw - 2 * padX, ch = Math.max(120, ph - padTop - padBot);
   return { W, H, spread, pw, ph, rects, padX, padTop, padBot, cw, ch, gap: 2 * padX,
-    sig: [W, H, spread, S.set.size, S.set.lead, S.set.font, S.set.flow, fontGen].join() };
+    sig: [W, H, spread, imm, S.set.size, S.set.lead, S.set.font, S.set.flow, fontGen].join() };
 }
 
 /* ================= Chapters → pages ================= */
@@ -853,14 +855,25 @@ const bindSet = (id, k, num) => $(id).addEventListener('input', () => {
 bindSet('sTheme', 'theme'); bindSet('sSize', 'size', 1); bindSet('sLead', 'lead', 1);
 bindSet('sFlow', 'flow'); bindSet('sLayout', 'layout'); bindSet('sTurn', 'turn');
 for (const [id, k] of [['sPager', 'pager'], ['sImm', 'immersive']])
-  $(id).addEventListener('change', () => { S.set[k] = $(id).checked; saveSet(); applyChrome(); });
+  $(id).addEventListener('change', () => { S.set[k] = $(id).checked; saveSet(); applyChrome(); if (k === 'immersive') enterFullscreen(); });
 // Which bars are on screen. The stage is resized by the layout, and the ResizeObserver repaginates it.
 function applyChrome() {
   const cl = document.body.classList;
   cl.toggle('no-pager', !S.set.pager);
   cl.toggle('immersive', !!S.set.immersive);
-  if (!S.set.immersive) showTopBar(false);
+  if (!S.set.immersive) { showTopBar(false); leaveFullscreen(); }
+  if (L) relayoutSoon(); // not on first load: the opening layout reads these settings itself
 }
+// Immersive mode also hides the phone's status and navigation bars. Browsers allow that only
+// in answer to a tap, so it is asked for when the switch is flipped and again on the next tap
+// after the phone has brought the bars back (for example after leaving the app and returning).
+function enterFullscreen() {
+  const d = document.documentElement;
+  if (!S.set.immersive || document.fullscreenElement || !d.requestFullscreen) return;
+  d.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+}
+function leaveFullscreen() { if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {}); }
+addEventListener('pointerdown', enterFullscreen, true);
 function showTopBar(on) {
   document.body.classList.toggle('bars-up', on);
   const b = $('immBtn'); b.setAttribute('aria-expanded', on); b.setAttribute('aria-label', on ? 'Hide top bar' : 'Show top bar');
