@@ -640,16 +640,16 @@ $('searchBtn').onclick = () => openSheet('search');
 
 /* ---------- Slide-out menu with the books of the Bible ---------- */
 const drawer = $('drawer');
-let drOpen = null;
+let drOpen = null, drT = 0;   // drT: the testament shown, 0 (Old) or 39 (New)
 const drawerOpen = () => document.body.classList.contains('drawer-open');
 function openDrawer(books) {
   closeSheets(true); clearSel();
   drOpen = null;
-  renderDrawer();
+  drT = (view ? view.C.b : S.pos.b) >= 39 ? 39 : 0;
+  renderDrawer(); markTabs();
   document.body.classList.add('drawer-open'); drawer.inert = false; $('menuBtn').setAttribute('aria-expanded', 'true');
   // From the reference at the top: straight to the books, the current one in view. From the menu button: the menu first.
   if (books) drawer.querySelector('.dr-book.here')?.scrollIntoView({ block: 'center' }); else drawer.scrollTop = 0;
-  spyTabs();
   try { if (!history.state?.sheet) history.pushState({ sheet: 1 }, ''); } catch {}
 }
 function closeDrawer(silent) {
@@ -657,32 +657,39 @@ function closeDrawer(silent) {
   document.body.classList.remove('drawer-open'); drawer.inert = true; $('menuBtn').setAttribute('aria-expanded', 'false');
   if (!silent) try { if (history.state?.sheet) history.back(); } catch {}
 }
-// One list of all 66 books, Old Testament then New, as in the ESV app; a tap on a book opens its chapters under it.
+// The books of one testament; a tap on a book opens its chapters under it.
 function renderDrawer() {
   const cur = view ? view.C : { b: S.pos.b, c: S.pos.c };
   const chapters = b => `<div class="dr-ch" role="group" aria-label="${esc(b.name)} chapters">` +
     Array.from({ length: b.chapters }, (_, i) => `<button data-b="${b.i}" data-c="${i + 1}"${b.i === cur.b && i + 1 === cur.c ? ' class="here" aria-current="true"' : ''}>${i + 1}</button>`).join('') + '</div>';
-  $('drBooks').innerHTML = BOOKS.map(b => (b.i === 39 ? '<hr class="dr-div">' : '') +
+  $('drBooks').innerHTML = BOOKS.filter(b => drT ? b.i >= 39 : b.i < 39).map(b =>
     `<button class="dr-book${b.i === drOpen ? ' open' : ''}${b.i === cur.b ? ' here' : ''}" data-b="${b.i}" aria-expanded="${b.i === drOpen}">` +
     `<i class="cat-${b.cat}" title="${esc(CATS[b.cat].label)}"></i>${esc(b.name)}</button>` + (b.i === drOpen ? chapters(b) : '')).join('');
 }
-// Where a part of the list sits in the menu's own scrolling.
+// Where a part of the menu sits in the menu's own scrolling.
 const drTop = el => el.getBoundingClientRect().top - drawer.getBoundingClientRect().top + drawer.scrollTop;
-// The underline slides from Old to New Testament as the New Testament comes up under the tabs.
-function spyTabs() {
-  const tabs = drawer.querySelector('.dr-tabs'), div = drawer.querySelector('.dr-div'); if (!div) return;
-  const line = drawer.scrollTop + tabs.offsetHeight, nt = drTop(div), run = 160;
-  let p = Math.min(1, Math.max(0, (line - (nt - run)) / run));
-  if (drawer.scrollTop + drawer.clientHeight >= drawer.scrollHeight - 2 && drTop(tabs) - drawer.scrollTop <= 1 && line > nt - run) p = 1;
-  tabs.style.setProperty('--p', p.toFixed(3));
-  tabs.querySelectorAll('[data-t]').forEach((t, i) => { const on = (p >= .5) === (i === 1); t.classList.toggle('on', on); t.setAttribute('aria-selected', on); });
+function markTabs() {
+  const tabs = drawer.querySelector('.dr-tabs');
+  tabs.style.setProperty('--p', drT ? 1 : 0);
+  tabs.querySelectorAll('[data-t]').forEach(t => { const on = +t.dataset.t === drT; t.classList.toggle('on', on); t.setAttribute('aria-selected', on); });
 }
-drawer.addEventListener('scroll', spyTabs, { passive: true });
+// Switching testaments fades the one list out and the other in, in the same place.
+let drFade = 0;
 drawer.querySelector('.dr-tabs').onclick = e => {
-  const t = e.target.closest('[data-t]'); if (!t) return;
-  const tabs = drawer.querySelector('.dr-tabs'), b = drawer.querySelector(`.dr-book[data-b="${t.dataset.t}"]`);
-  const to = t.dataset.t === '0' ? drTop($('drBooks')) - tabs.offsetHeight : drTop(b) - tabs.offsetHeight - 8;
-  drawer.scrollTo({ top: to, behavior: reduced.matches ? 'auto' : 'smooth' });
+  const t = e.target.closest('[data-t]'); if (!t || +t.dataset.t === drT) return;
+  drT = +t.dataset.t; drOpen = null; markTabs();
+  const list = $('drBooks'), tabs = drawer.querySelector('.dr-tabs'), job = ++drFade;
+  const swap = () => {
+    if (job !== drFade) return;
+    renderDrawer();
+    // If the list was scrolled, start the new one at its top, just under the tabs.
+    const top = drTop(list) - tabs.offsetHeight;
+    if (drawer.scrollTop > top) drawer.scrollTop = top;
+    list.classList.remove('fade-out');
+  };
+  if (reduced.matches) return swap();
+  list.classList.add('fade-out');
+  setTimeout(swap, 160);
 };
 $('drBooks').onclick = e => {
   const t = e.target.closest('button'); if (!t) return;
@@ -698,7 +705,6 @@ $('drBooks').onclick = e => {
     const to = Math.min(top, Math.max(drawer.scrollTop, bottom));
     if (to !== drawer.scrollTop) drawer.scrollTo({ top: to, behavior: reduced.matches ? 'auto' : 'smooth' });
   }
-  spyTabs();
 };
 drawer.querySelector('.dr-gear').onclick = () => openSheet('settings');
 drawer.querySelector('.dr-menu').onclick = e => {
@@ -891,7 +897,7 @@ const bindSet = (id, k, num) => $(id).addEventListener('input', () => {
 bindSet('sTheme', 'theme'); bindSet('sMenus', 'menus'); bindSet('sDrawer', 'drawer'); bindSet('sSize', 'size', 1); bindSet('sLead', 'lead', 1);
 bindSet('sFlow', 'flow'); bindSet('sLayout', 'layout'); bindSet('sTurn', 'turn');
 for (const [id, k] of [['sPager', 'pager'], ['sImm', 'immersive']])
-  $(id).addEventListener('change', () => { S.set[k] = $(id).checked; saveSet(); applyChrome(); if (k === 'immersive') enterFullscreen(); });
+  $(id).addEventListener('change', () => { S.set[k] = $(id).checked; saveSet(); applyChrome(); if (k === 'immersive' && S.set.immersive) enterFullscreen(true); });
 // Which bars are on screen. The stage is resized by the layout, and the ResizeObserver repaginates it.
 function applyChrome() {
   const cl = document.body.classList;
@@ -900,15 +906,20 @@ function applyChrome() {
   if (!S.set.immersive) showTopBar(false);
   if (L) relayoutSoon(); // not on first load: the opening layout reads these settings itself
 }
-// The installed app keeps the phone's status and navigation bars hidden. The manifest asks for
-// full screen at launch; where the phone brings the bars back (for example after leaving the app
-// and returning), the next tap hides them again, since browsers allow that only in answer to a tap.
-// In an ordinary browser tab this happens only in immersive mode.
+// The status bar stays hidden in the installed app. When it was installed in full-screen mode
+// (the manifest's display: fullscreen) the phone itself keeps the bars away, so the page never asks:
+// each request makes Chrome show its "drag from top to exit full screen" notice. Installed in the
+// older standalone mode, or in a browser tab with immersive mode on, the page asks once per launch,
+// on the first tap, since browsers allow that only in answer to a tap.
 const installed = matchMedia('(display-mode: standalone), (display-mode: fullscreen)');
-function enterFullscreen() {
+const fullscreenApp = matchMedia('(display-mode: fullscreen)');
+let fsAsked = false;
+function enterFullscreen(force) {
   const d = document.documentElement;
-  if (document.fullscreenElement || !d.requestFullscreen || !(installed.matches || S.set.immersive)) return;
-  d.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+  if (fullscreenApp.matches || document.fullscreenElement || !d.requestFullscreen) return;
+  if (!(installed.matches || S.set.immersive) || (fsAsked && force !== true)) return;
+  fsAsked = true;
+  d.requestFullscreen({ navigationUI: 'hide' }).catch(() => { fsAsked = false; });
 }
 addEventListener('pointerdown', enterFullscreen, true);
 function showTopBar(on) {

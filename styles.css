@@ -78,8 +78,12 @@ body.drawer-open #drawer{transform:none;opacity:1}
   border-bottom:1px solid var(--dr-line);box-shadow:0 8px 14px -12px rgba(0,0,0,.6)}
 .dr-tabs button{min-height:54px;font-size:16px;font-weight:600;color:var(--dr-dim)!important;transition:color .2s}
 .dr-tabs button.on{color:var(--dr-a)!important}
-.dr-bar{position:absolute;left:0;bottom:-1px;width:50%;height:2.5px;border-radius:2px;background:var(--dr-a);transform:translateX(calc(var(--p,0) * 100%))}
-#drBooks{padding:10px 10px 6px}
+.dr-bar{position:absolute;left:0;bottom:-1px;width:50%;height:2.5px;border-radius:2px;background:var(--dr-a);transform:translateX(calc(var(--p,0) * 100%));transition:transform .3s cubic-bezier(.2,.8,.2,1)}
+#drBooks{padding:10px 10px 6px;transition:opacity .16s ease}
+#drBooks.fade-out{opacity:0}
+#drBooks:not(.fade-out){animation:drIn .22s ease-out}
+@keyframes drIn{from{opacity:0;transform:translateY(4px)}}
+@media(prefers-reduced-motion:reduce){#drBooks{transition:none;animation:none}.dr-bar{transition:none}}
 .dr-div{border:0;border-top:1px solid var(--dr-div);margin:16px 12px}
 .dr-book{display:flex;align-items:center;gap:14px;width:100%;min-height:48px;padding:0 14px;border-radius:10px;font-size:19px;font-weight:500;text-align:left;color:var(--dr-book)!important;white-space:nowrap}
 .dr-book.here{color:var(--dr-a)!important}
