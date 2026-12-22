@@ -19,15 +19,17 @@
 
 <!-- Slide-out menu: library shortcuts and the books of the Bible -->
 <aside id="drawer" aria-label="Menu" inert>
-  <div class="dr-title"><img src="icons/icon-192.png" alt="" width="30" height="30"><span>Charis</span></div>
-  <nav class="dr-menu">
-    <button data-go="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>Search</button>
-    <button data-go="hist"><svg viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4.5H8"/><path d="M12 7.5V12l3 2"/></svg>History</button>
-    <button data-go="bm"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></svg>Bookmarks</button>
-    <button data-go="notes"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12.5h5"/></svg>Notes</button>
-    <button data-go="orig"><svg viewBox="0 0 24 24"><path d="M5 5h6M8 5v14M14 9h5M14 13h5M14 17h3"/></svg>Hebrew &amp; Greek</button>
-    <button data-go="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg>Settings</button>
-    <button data-go="backup"><svg viewBox="0 0 24 24"><path d="M7 18a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 8.5a4.5 4.5 0 0 1-.5 9.5z"/><path d="M12 11v5M9.8 13.2 12 11l2.2 2.2"/></svg>Backup</button>
+  <div class="dr-title"><img src="icons/icon-192.png" alt="" width="30" height="30"><span>Charis</span>
+    <button class="dr-gear" data-go="settings" aria-label="Settings and backup"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg></button></div>
+  <form class="dr-search" id="drSearch" role="search">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+    <input id="drQ" type="search" enterkeyhint="search" autocomplete="off" aria-label="Search the Bible or go to a verse" placeholder="Search or go to John 3:16">
+  </form>
+  <nav class="dr-menu" aria-label="Shortcuts">
+    <button data-go="bm"><span><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></svg></span>Bookmarks</button>
+    <button data-go="notes"><span><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12.5h5"/></svg></span>Notes</button>
+    <button data-go="hist"><span><svg viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4.5H8"/><path d="M12 7.5V12l3 2"/></svg></span>History</button>
+    <button data-go="orig"><span><svg viewBox="0 0 24 24"><path d="M5 5h6M8 5v14M14 9h5M14 13h5M14 17h3"/></svg></span>Hebrew &amp; Greek</button>
   </nav>
   <div class="dr-tabs" role="tablist" aria-label="Testament">
     <button role="tab" data-t="0" class="on" aria-selected="true">Old Testament</button><button role="tab" data-t="39" aria-selected="false">New Testament</button><i class="dr-bar"></i>
@@ -151,7 +153,7 @@
       <input id="kAb" type="password" autocomplete="off" spellcheck="false" placeholder="Paste API.Bible key"></label>
     <button id="abList" class="pill">Find translations for my API.Bible key</button>
     <div id="abResults"></div>
-    <h3 id="dataHead">Your data</h3>
+    <h3 id="dataHead">Backup</h3>
     <p class="hint">Highlights, notes and bookmarks are saved on this device. Copy them to keep a backup, or paste a backup to restore it.</p>
     <div class="btns"><button id="exportBtn" class="pill">Copy backup</button><button id="importBtn" class="pill">Restore from backup</button></div>
     <textarea id="importText" rows="4" hidden placeholder="Paste a backup here, then press Restore again"></textarea>

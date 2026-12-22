@@ -700,12 +700,22 @@ $('drBooks').onclick = e => {
   }
   spyTabs();
 };
+drawer.querySelector('.dr-gear').onclick = () => openSheet('settings');
 drawer.querySelector('.dr-menu').onclick = e => {
   const g = e.target.closest('[data-go]')?.dataset.go; if (!g) return;
   if (['hist', 'bm', 'notes'].includes(g)) { libTab = g; return openSheet('lib'); }
   if (g === 'orig') { closeDrawer(true); const C = view ? view.C : S.pos; return openOriginal(C.b, C.c, view ? firstVerse(view.C, view.s) : S.pos.v); }
   if (g === 'backup') { openSheet('settings'); return setTimeout(() => $('dataHead').scrollIntoView({ block: 'start' }), 60); }
   openSheet(g);
+};
+// The menu's search box: a reference goes straight there, anything else opens Search with the words.
+$('drSearch').onsubmit = e => {
+  e.preventDefault();
+  const q = $('drQ').value.trim(); if (!q) return;
+  $('drQ').blur(); $('drQ').value = '';
+  const ref = parseRef(q);
+  if (ref) { closeDrawer(); return goTo(ref.b, ref.c, ref.v || 1, S.pos.t, true); }
+  openSheet('search'); $('q').value = q; runSearch();
 };
 $('appScrim').onclick = () => closeDrawer();
 // Swipe the menu (or the pushed-aside page) to the left to close it.

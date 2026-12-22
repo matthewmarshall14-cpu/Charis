@@ -48,7 +48,7 @@ body.drawer-open #appScrim{display:block}
 
 /* ---------- Slide-out menu ---------- */
 #drawer{--dr-a:var(--gold);--dr-title:#f1d48f;--dr-strong:#f7d585;--dr-on:#262e36;--dr-bg:linear-gradient(165deg,#3d4954,#2b343d 55%,#232a31);--dr-tab:#2c353e;
-  --dr-book:rgba(232,189,94,.74);--dr-dim:rgba(232,189,94,.5);--dr-div:rgba(232,189,94,.22);--dr-line:rgba(255,255,255,.09);--dr-line2:rgba(255,255,255,.08);--dr-hover:rgba(255,255,255,.05);
+  --dr-book:rgba(232,189,94,.74);--dr-dim:rgba(232,189,94,.5);--dr-div:rgba(232,189,94,.22);--dr-line:rgba(255,255,255,.09);--dr-line2:rgba(255,255,255,.08);--dr-hover:rgba(255,255,255,.05);--dr-field:rgba(0,0,0,.22);--dr-chip:rgba(232,189,94,.13);
   position:fixed;inset:0 auto 0 0;width:var(--dw);overflow-y:auto;overscroll-behavior:contain;color:var(--dr-a);
   background:var(--dr-bg);padding:calc(var(--safe-t) + 16px) 0 calc(var(--safe-b) + 48px);
   transform:translateX(-35%);opacity:0;transition:transform .45s cubic-bezier(.2,.8,.2,1),opacity .3s}
@@ -57,13 +57,24 @@ body.drawer-open #drawer{transform:none;opacity:1}
 #drawer button:focus-visible{outline:2px solid var(--dr-a);outline-offset:-2px}
 .dr-title{display:flex;align-items:center;gap:12px;padding:4px 22px 16px;font:600 22px/1 Literata,Georgia,serif;color:var(--dr-title)}
 .dr-title img{border-radius:8px}
-.dr-menu{border-top:1px solid var(--dr-line);border-bottom:1px solid var(--dr-line)}
-.dr-menu button{position:relative;display:flex;align-items:center;gap:22px;width:100%;min-height:56px;padding:0 22px;border-radius:0;font-size:18px;font-weight:500;text-align:left}
-.dr-menu button+button::before{content:"";position:absolute;top:0;left:70px;right:0;border-top:1px solid var(--dr-line2)}
-.dr-menu button:hover,.dr-book:hover,.dr-ch button:hover{background:var(--dr-hover)}
-.dr-menu svg{width:26px;height:26px;stroke-width:1.9}
+.dr-title span{flex:1}
+.dr-gear{width:44px;height:44px;padding:0;border-radius:50%;display:grid;place-items:center;margin:-8px -10px -8px 0}
+.dr-gear svg{width:25px;height:25px;stroke-width:1.9}
+.dr-search{display:flex;align-items:center;gap:10px;margin:0 16px 18px;height:48px;padding:0 14px;border-radius:24px;background:var(--dr-field);border:1px solid var(--dr-div)}
+.dr-search svg{flex:none;width:20px;height:20px;stroke-width:2}
+.dr-search input{flex:1;min-width:0;height:100%;background:none;border:0;outline:0;font:500 16px var(--sans);color:inherit;-webkit-appearance:none;appearance:none}
+.dr-search input::placeholder{color:var(--dr-dim)}
+.dr-search input::-webkit-search-cancel-button{display:none}
+.dr-search:focus-within{border-color:var(--dr-a)}
+.dr-menu{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:0 10px 18px}
+.dr-menu button{display:flex;flex-direction:column;align-items:center;gap:7px;min-height:0;padding:4px 0;font-size:13px;font-weight:600;line-height:1.2;text-align:center}
+.dr-menu button>span{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;background:var(--dr-chip);transition:background .15s}
+.dr-menu button:hover>span,.dr-gear:hover{background:var(--dr-hover)}
+.dr-menu button:active>span{background:var(--dr-div)}
+.dr-menu svg{width:24px;height:24px;stroke-width:1.9}
+.dr-book:hover,.dr-ch button:hover{background:var(--dr-hover)}
 /* Old and New Testament tabs that stay at the top of the menu while its book list scrolls */
-.dr-tabs{position:sticky;top:calc(-16px - var(--safe-t));padding-top:var(--safe-t);z-index:2;display:grid;grid-template-columns:1fr 1fr;margin-top:10px;background:var(--dr-tab);
+.dr-tabs{position:sticky;top:calc(-16px - var(--safe-t));padding-top:var(--safe-t);z-index:2;display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--dr-line);background:var(--dr-tab);
   border-bottom:1px solid var(--dr-line);box-shadow:0 8px 14px -12px rgba(0,0,0,.6)}
 .dr-tabs button{min-height:54px;font-size:16px;font-weight:600;color:var(--dr-dim)!important;transition:color .2s}
 .dr-tabs button.on{color:var(--dr-a)!important}
@@ -83,7 +94,7 @@ body.drawer-open #drawer{transform:none;opacity:1}
 body.dr-theme{background:var(--desk)}
 body.dr-theme #drawer{--dr-a:var(--accent);--dr-title:var(--ink);--dr-strong:var(--ink);--dr-on:var(--accent-ink);--dr-bg:var(--chrome);--dr-tab:var(--chrome);
   --dr-book:color-mix(in srgb,var(--ink) 82%,transparent);--dr-dim:var(--soft);--dr-div:var(--line);--dr-line:var(--line);--dr-line2:var(--line);
-  --dr-hover:color-mix(in srgb,var(--ink) 6%,transparent);color:var(--ink)}
+  --dr-hover:color-mix(in srgb,var(--ink) 6%,transparent);--dr-field:color-mix(in srgb,var(--ink) 5%,transparent);--dr-chip:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--ink)}
 body.dr-theme .dr-tabs{box-shadow:0 8px 14px -12px rgba(0,0,0,.25)}
 @media(prefers-reduced-motion:reduce){#app,#drawer{transition:none}}
 button,select,input,textarea{font:inherit;color:inherit}
