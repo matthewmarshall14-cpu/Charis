@@ -301,3 +301,45 @@ body.immersive .page:not(.left) .run.top>:last-child{margin-right:24px}
 /* Immersive: no desk, no rounded book edges; the page colour fills the screen, cut-outs included */
 body.immersive #app{background:var(--page)}
 body.immersive #book.spread .page{box-shadow:none;border-radius:0}
+
+/* ---------- Hebrew and Greek: interlinear and word study ---------- */
+.il-opts{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 6px}
+.chip{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 12px;border:1.5px solid var(--line);border-radius:99px;font-size:14px;font-weight:600;color:var(--soft)}
+.chip.on{border-color:var(--accent);color:var(--accent)}
+.chip b{color:var(--ink);font-weight:700}
+.ilv{padding:14px 0 10px;border-bottom:1px solid var(--line);scroll-margin-top:8px}
+.ilv.flash{animation:ilFlash 1.6s ease-out}
+@keyframes ilFlash{from{background:color-mix(in srgb,var(--accent) 16%,transparent)}}
+.ilv-head{display:flex;gap:10px;align-items:baseline;margin-bottom:8px}
+.ilv-n{flex:none;font-weight:700;font-size:14px;color:var(--vnum);min-width:18px}
+.ilv-en{margin:0;font:15px/1.5 var(--text);color:var(--soft)}
+.ilw-row{display:flex;flex-wrap:wrap;gap:6px 4px}
+.ilw{display:flex;flex-direction:column;align-items:center;gap:1px;min-height:0;padding:6px 8px;border-radius:10px;text-align:center;max-width:100%}
+.ilw:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}
+.ilw:active{background:color-mix(in srgb,var(--accent) 14%,transparent)}
+.ilw[disabled]{cursor:default;opacity:.75}
+.ilw .il-o{font-size:24px;line-height:1.35;color:var(--ink)}
+.hb .ilw .il-o,.ws-lemma[lang=he],.ws-form[lang=he]{font-family:"Noto Serif Hebrew","SBL Hebrew","Ezra SIL",serif;font-size:27px}
+.gk .ilw .il-o,[lang=grc]{font-family:Literata,"Gentium Plus",Georgia,serif}
+.ilw .il-t{font-size:12.5px;font-style:italic;color:var(--soft)}
+.ilw .il-g{font-size:13.5px;color:var(--accent);font-weight:600;max-width:9.5em;line-height:1.25}
+.ilw .il-s{font-size:11px;color:var(--soft);font-variant-numeric:tabular-nums}
+.il-credit{font-size:12px;color:var(--soft);margin:22px 4px 8px}
+.ws-head{text-align:center;padding:10px 0 16px}
+.ws-lemma{font-size:40px;line-height:1.3;color:var(--ink)}
+.ws-lemma[lang=he]{font-size:44px}
+.ws-sub{color:var(--soft);font-size:14px;margin-top:4px}
+.ws-gloss{font-size:20px;font-weight:700;margin-top:6px}
+.ws-here{border:1.5px solid var(--line);border-radius:14px;padding:12px 14px;display:grid;gap:4px;font-size:15px}
+.ws-k{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--soft)}
+.ws-form{font-size:22px}.ws-form[lang=he]{font-size:24px}
+.ws-tr{font-style:italic;color:var(--soft)}
+.ws-morph{color:var(--accent);font-weight:600}
+.ws-chips{display:flex;flex-wrap:wrap;gap:6px}
+.ws-chips .chip{color:var(--ink);font-weight:500}
+.ws-def{font:15px/1.6 var(--text)}
+.ws-def.clamp{max-height:13em;overflow:hidden;-webkit-mask-image:linear-gradient(#000 70%,transparent)}
+.ws-def a{color:var(--accent);cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.ws-more{margin-top:4px;padding:0}
+.ws-senses{margin:0;padding-left:20px;line-height:1.7}.ws-senses .here{font-weight:700}
+.ws-load{margin:14px auto 0;display:block}

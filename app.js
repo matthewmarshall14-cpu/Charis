@@ -522,6 +522,7 @@ function showBar() {
   $('swatches').querySelectorAll('button').forEach(b => b.classList.toggle('on', !!cur && b.dataset.c === cur.c));
   $('vbMark').textContent = S.ann.bm[`${C.b}.${C.c}.${vs[0]}`] ? 'Remove bookmark' : 'Bookmark';
   $('vbNote').textContent = S.ann.notes[`${C.b}.${C.c}.${vs[0]}`] ? 'Edit note' : 'Note';
+  $('vbOrig').textContent = C.b < 39 ? 'Hebrew' : 'Greek';
   $('verseBar').hidden = false;
 }
 function hideBar() { $('verseBar').hidden = true; }
@@ -626,6 +627,7 @@ function closeTop() {
 }
 addEventListener('popstate', () => {
   if (skipPop) { skipPop = false; return; }
+  if (!$('wsBody').hidden && !$('orig').hidden) { backToIl(); return; }
   // Back with a note open closes just the note, leaving the Library (or page) beneath it.
   if (!$('noteDlg').hidden) { $('noteDlg').hidden = true; if (noteCtx && !noteCtx.lib) clearSel(); return; }
   closeDrawer(true); openSheets().forEach(s => (s.hidden = true)); $('scrim').hidden = true; $('noteDlg').hidden = true; });
@@ -701,6 +703,7 @@ $('drBooks').onclick = e => {
 drawer.querySelector('.dr-menu').onclick = e => {
   const g = e.target.closest('[data-go]')?.dataset.go; if (!g) return;
   if (['hist', 'bm', 'notes', 'hl'].includes(g)) { libTab = g; return openSheet('lib'); }
+  if (g === 'orig') { closeDrawer(true); const C = view ? view.C : S.pos; return openOriginal(C.b, C.c, view ? firstVerse(view.C, view.s) : S.pos.v); }
   if (g === 'backup') { openSheet('settings'); return setTimeout(() => $('dataHead').scrollIntoView({ block: 'start' }), 60); }
   openSheet(g);
 };
@@ -950,7 +953,220 @@ $('importBtn').onclick = () => {
     toast(removed ? `Backup restored, ${removed} older entr${removed === 1 ? 'y' : 'ies'} replaced` : 'Backup restored');
   } catch { toast('That backup could not be read'); }
 };
-$('aboutText').textContent = 'Charis. BSB text: Berean Standard Bible, public domain. KJV and ASV: public domain.';
+$('aboutText').textContent = 'Charis. BSB text: Berean Standard Bible, public domain. KJV and ASV: public domain. Hebrew and Greek interlinear and lexicons: STEPBible.org, Tyndale House Cambridge, CC BY 4.0.';
+
+/* ================= Hebrew and Greek: interlinear and word study ================= */
+// Words, glosses, grammar and lexicons: STEPBible.org (Tyndale House, Cambridge), CC BY 4.0. Built by tools/build-original.py.
+const STEP = ('Gen Exo Lev Num Deu Jos Jdg Rut 1Sa 2Sa 1Ki 2Ki 1Ch 2Ch Ezr Neh Est Job Psa Pro Ecc Sng Isa Jer ' +
+  'Lam Ezk Dan Hos Jol Amo Oba Jon Mic Nam Hab Zep Hag Zec Mal Mat Mrk Luk Jhn Act Rom 1Co 2Co Gal Eph ' +
+  'Php Col 1Th 2Th 1Ti 2Ti Tit Phm Heb Jas 1Pe 2Pe 1Jn 2Jn 3Jn Jud Rev').split(' ');
+const ilBooks = new Map(), lexFiles = new Map();
+const fetchJson = url => fetch(url).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+const ilBook = b => { if (!ilBooks.has(b)) ilBooks.set(b, fetchJson(`data/il/${b}.json`).catch(e => { ilBooks.delete(b); throw e; })); return ilBooks.get(b); };
+const eStrong = d => (d.match(/^[HG]\d{4}/) || [d])[0];
+async function lexEntry(d) {
+  const e = eStrong(d), f = e.slice(0, 3);
+  if (!lexFiles.has(f)) lexFiles.set(f, fetchJson(`data/lex/${f}.json`).catch(err => { lexFiles.delete(f); throw err; }));
+  return (await lexFiles.get(f))[e];
+}
+let hebFont = false;
+function loadHebrewFont() {
+  if (hebFont) return; hebFont = true;
+  const l = document.createElement('link'); l.rel = 'stylesheet';
+  l.href = 'https://fonts.googleapis.com/css2?family=Noto+Serif+Hebrew:wght@400;600&display=swap';
+  document.head.appendChild(l);
+}
+
+/* Grammar codes in plain words */
+const GK = {
+  pos: { N: 'Noun', V: 'Verb', A: 'Adjective', T: 'Article', P: 'Personal pronoun', R: 'Relative pronoun', C: 'Reciprocal pronoun',
+    D: 'Demonstrative pronoun', K: 'Correlative pronoun', I: 'Interrogative pronoun', X: 'Indefinite pronoun', Q: 'Correlative pronoun',
+    F: 'Reflexive pronoun', S: 'Possessive pronoun', ADV: 'Adverb', CONJ: 'Conjunction', COND: 'Conditional', PREP: 'Preposition',
+    PRT: 'Particle', INJ: 'Interjection', HEB: 'Hebrew word', ARAM: 'Aramaic word' },
+  cas: { N: 'nominative', G: 'genitive', D: 'dative', A: 'accusative', V: 'vocative' },
+  num: { S: 'singular', P: 'plural' }, gen: { M: 'masculine', F: 'feminine', N: 'neuter' },
+  tense: { P: 'present', I: 'imperfect', F: 'future', A: 'aorist', R: 'perfect', L: 'pluperfect' },
+  voice: { A: 'active', M: 'middle', P: 'passive', E: 'middle or passive', D: 'middle', O: 'passive', N: 'middle or passive' },
+  mood: { I: 'indicative', S: 'subjunctive', O: 'optative', M: 'imperative', N: 'infinitive', P: 'participle' },
+};
+function greekMorph(m) {
+  const [pos, ...rest] = m.split('-'), out = [GK.pos[pos] || pos];
+  const cng = s => [GK.cas[s[0]], GK.num[s[1]], GK.gen[s[2]]].filter(Boolean);
+  if (pos === 'V' && rest[0]) {
+    const t = rest[0].replace(/^2/, ''), tvm = [GK.tense[t[0]], GK.voice[t[1]], GK.mood[t[2]]].filter(Boolean);
+    out.push(...tvm);
+    const pn = rest[1];
+    if (pn && /^\d/.test(pn)) out.push(`${pn[0]}${['', 'st', 'nd', 'rd'][pn[0]]} person`, GK.num[pn[1]]);
+    else if (pn) out.push(...cng(pn));
+  } else if (rest.length) {
+    for (const r of rest) {
+      if (/^[123][NGDAV][SP]$/.test(r)) out.push(`${r[0]}${['', 'st', 'nd', 'rd'][r[0]]} person`, ...cng(r.slice(1)));
+      else if (/^[NGDAV][SP][MFN]?$/.test(r)) out.push(...cng(r));
+      else if (r === 'PRI') out.push('proper name');
+      else if (r === 'NUI') out.push('number');
+      else if (r === 'C') out.push('comparative'); else if (r === 'S') out.push('superlative');
+      else if (r === 'N' && pos === 'PRT') out.push('negative'); else if (r === 'I' && pos === 'PRT') out.push('interrogative');
+    }
+  }
+  return out.filter(Boolean).join(', ');
+}
+const HB = {
+  pos: { A: 'Adjective', C: 'Conjunction', D: 'Adverb', N: 'Noun', P: 'Pronoun', R: 'Preposition', S: 'Suffix', T: 'Particle', V: 'Verb' },
+  stemH: { q: 'Qal', N: 'Niphal', p: 'Piel', P: 'Pual', h: 'Hiphil', H: 'Hophal', t: 'Hithpael', o: 'Polel', O: 'Polal', r: 'Hithpolel',
+    m: 'Poel', M: 'Poal', k: 'Palel', K: 'Pulal', Q: 'Qal passive', l: 'Pilpel', L: 'Polpal', f: 'Hithpalpel', D: 'Nithpael',
+    j: 'Pealal', i: 'Pilel', u: 'Hothpaal', c: 'Tiphil', v: 'Hishtaphel', w: 'Nithpalel', y: 'Nithpoel', z: 'Hithpoel' },
+  stemA: { q: 'Peal', Q: 'Peil', u: 'Hithpeel', p: 'Pael', P: 'Ithpaal', M: 'Hithpaal', a: 'Aphel', h: 'Haphel', s: 'Saphel',
+    e: 'Shaphel', H: 'Hophal', i: 'Ithpeel', t: 'Hishtaphel', v: 'Ishtaphel', w: 'Hithaphel', o: 'Polel', z: 'Ithpoel',
+    r: 'Hithpolel', f: 'Hithpalpel', b: 'Hephal', c: 'Tiphel', m: 'Poel', l: 'Palpel', L: 'Ithpalpel', O: 'Ithpolel', G: 'Ittaphal' },
+  vtype: { p: 'perfect', q: 'sequential perfect', i: 'imperfect', w: 'sequential imperfect', h: 'cohortative', j: 'jussive',
+    v: 'imperative', r: 'active participle', s: 'passive participle', a: 'infinitive absolute', c: 'infinitive construct' },
+  gen: { m: 'masculine', f: 'feminine', b: 'masculine or feminine', c: 'common' }, num: { s: 'singular', p: 'plural', d: 'dual' },
+  state: { a: 'absolute', c: 'construct', d: 'determined' },
+  ntype: { c: '', g: 'gentilic', p: 'proper name' },
+  ttype: { a: 'affirmation', d: 'definite article', e: 'exhortation', i: 'interrogative', j: 'interjection', m: 'demonstrative',
+    n: 'negative', o: 'direct object marker', r: 'relative' },
+  ptype: { d: 'demonstrative', f: 'indefinite', i: 'interrogative', p: 'personal', r: 'relative' },
+  atype: { a: '', c: 'cardinal number', g: 'gentilic', o: 'ordinal number' },
+};
+function hebrewMorph(m) {
+  const lang = m[0] === 'A' ? 'Aramaic' : 'Hebrew', c = m.slice(1), p = c[0], out = [HB.pos[p] || p];
+  const pgn = s => { const r = []; let i = 0;
+    if (/[123]/.test(s[i])) { r.push(`${s[i]}${['', 'st', 'nd', 'rd'][s[i]]} person`); i++; }
+    if (HB.gen[s[i]]) r.push(HB.gen[s[i++]]); if (HB.num[s[i]]) r.push(HB.num[s[i++]]); if (HB.state[s[i]]) r.push(HB.state[s[i++]]);
+    return r; };
+  if (p === 'V') out.push((m[0] === 'A' ? HB.stemA : HB.stemH)[c[1]] || '', HB.vtype[c[2]] || '', ...pgn(c.slice(3)));
+  else if (p === 'N') out.push(HB.ntype[c[1]] || '', ...pgn(c.slice(2)));
+  else if (p === 'A') out.push(HB.atype[c[1]] || '', ...pgn(c.slice(2)));
+  else if (p === 'P') out.push(HB.ptype[c[1]] || '', ...pgn(c.slice(2)));
+  else if (p === 'T') out.push(HB.ttype[c[1]] || '');
+  else if (p === 'R' && c[1] === 'd') out.push('with the article');
+  else if (p === 'C') out.push(c[1] === 's' ? 'sequential' : '');
+  return out.filter(Boolean).join(', ') + (lang === 'Aramaic' ? ' (Aramaic)' : '');
+}
+const morphText = (m, greek) => !m ? '' : greek ? greekMorph(m) : hebrewMorph(m);
+function posText(p) {
+  if (!p) return '';
+  const [lang, code = ''] = p.split(':'), parts = code.split(/[-\s/]+/);
+  const base = { N: 'Noun', V: 'Verb', A: 'Adjective', ADV: 'Adverb', Adv: 'Adverb', CONJ: 'Conjunction', Conj: 'Conjunction', PREP: 'Preposition',
+    Prep: 'Preposition', PRT: 'Particle', INJ: 'Interjection', Intj: 'Interjection', DemP: 'Demonstrative pronoun', Intg: 'Interrogative',
+    Neg: 'Negative particle', P: 'Pronoun', T: 'Article', R: 'Relative pronoun', I: 'Interrogative pronoun', X: 'Indefinite pronoun', F: 'Reflexive pronoun', S: 'Possessive pronoun', C: 'Reciprocal pronoun', K: 'Correlative pronoun', D: 'Demonstrative', COND: 'Conditional' }[parts[0]] || parts[0];
+  const g = { M: 'masculine', F: 'feminine', N: 'neuter' }[parts[1]] || '';
+  const kind = code.includes('-P') && lang === 'N' ? (code.endsWith('L') || code.includes('-L') ? 'place' : 'person') : '';
+  const name = lang === 'N' ? (code.includes('L') ? 'Name of a place' : code.includes('T') ? 'Name of a people' : 'Name of a person') : '';
+  return name || [base, g].filter(Boolean).join(', ') + (lang === 'A' ? ' (Aramaic)' : '') || kind;
+}
+
+/* The sheet: the chapter word by word, then a word's study */
+let og = null;   // {b, c, v} of the chapter shown
+const ilOpts = Object.assign({ tr: true, sn: false, en: true }, store.get('ilOpts', {}));
+async function openOriginal(b, c, v) {
+  openSheet('orig'); loadHebrewFont();
+  showIl(); await renderIl(b, c, v);
+}
+function showIl() { $('ogBody').hidden = false; $('wsBody').hidden = true; $('ogBack').hidden = true; $('ogPrev').hidden = $('ogNext').hidden = false; if (og) $('ogTitle').textContent = ilTitle(); }
+const ilTitle = () => `${BOOKS[og.b].name} ${og.c} · ${og.b < 39 ? 'Hebrew' : 'Greek'}`;
+async function renderIl(b, c, v = 1) {
+  og = { b, c, v }; $('ogTitle').textContent = ilTitle();
+  const body = $('ogBody'), greek = b >= 39;
+  body.innerHTML = '<p class="hint">Opening…</p>';
+  let book, en = null;
+  try { [book, en] = await Promise.all([ilBook(b), ilOpts.en ? getText('bsb', b, c).catch(() => null) : null]); }
+  catch { body.innerHTML = '<p class="empty">The Hebrew and Greek text could not be loaded. It needs a connection the first time each book is opened.</p>'; return; }
+  if (og.b !== b || og.c !== c) return;
+  const verses = book[c - 1] || [];
+  const opt = k => `<button class="chip${ilOpts[k] ? ' on' : ''}" data-opt="${k}" aria-pressed="${!!ilOpts[k]}">${{ tr: 'Pronunciation', sn: "Strong's numbers", en: 'English (BSB)' }[k]}</button>`;
+  body.innerHTML = `<div class="il-opts">${opt('tr')}${opt('sn')}${opt('en')}</div>` +
+    verses.map((ws, i) => `<div class="ilv" data-v="${i + 1}"><div class="ilv-head"><span class="ilv-n">${i + 1}</span>` +
+      (en && en.verses[i] ? `<p class="ilv-en">${esc(en.verses[i])}</p>` : '') + '</div>' +
+      `<div class="ilw-row${greek ? ' gk' : ' hb'}" dir="${greek ? 'ltr' : 'rtl'}">` +
+      ws.map((w, j) => `<button class="ilw" data-w="${i}.${j}"${w[3] ? '' : ' disabled'}><span class="il-o" lang="${greek ? 'grc' : 'he'}">${esc(w[0])}</span>` +
+        (ilOpts.tr ? `<span class="il-t" dir="ltr">${esc(w[1])}</span>` : '') + `<span class="il-g" dir="ltr">${esc(w[2])}</span>` +
+        (ilOpts.sn && w[3] ? `<span class="il-s" dir="ltr">${esc(eStrong(w[3]))}</span>` : '') + '</button>').join('') + '</div></div>').join('') +
+    '<p class="il-credit">Hebrew and Greek words, glosses and grammar: STEPBible.org, Tyndale House Cambridge (CC BY 4.0).</p>';
+  const at = body.querySelector(`.ilv[data-v="${v}"]`);
+  body.scrollTop = 0;
+  if (at && v > 1) requestAnimationFrame(() => { at.scrollIntoView({ block: 'start' }); at.classList.add('flash'); });
+}
+$('ogBody').onclick = async e => {
+  const o = e.target.closest('[data-opt]');
+  if (o) { ilOpts[o.dataset.opt] = !ilOpts[o.dataset.opt]; store.set('ilOpts', ilOpts); const top = firstShownVerse(); return renderIl(og.b, og.c, top); }
+  const w = e.target.closest('.ilw'); if (!w) return;
+  const [i, j] = w.dataset.w.split('.').map(Number), word = (await ilBook(og.b))[og.c - 1][i][j];
+  openStudy(word, og.b, og.c, i + 1);
+};
+function firstShownVerse() {
+  const body = $('ogBody'), top = body.getBoundingClientRect().top;
+  for (const el of body.querySelectorAll('.ilv')) if (el.getBoundingClientRect().bottom > top + 40) return +el.dataset.v;
+  return 1;
+}
+$('ogPrev').onclick = () => { const n = neighbour(og.b, og.c, -1); if (n) renderIl(n[0], n[1]); };
+$('ogNext').onclick = () => { const n = neighbour(og.b, og.c, 1); if (n) renderIl(n[0], n[1]); };
+
+let wsList = null;   // the verses of the word being studied, and how many are shown
+async function openStudy(word, b, c, v) {
+  const greek = b >= 39, d = word[3], body = $('wsBody');
+  og.scroll = $('ogBody').scrollTop;
+  $('ogBody').hidden = true; body.hidden = false; $('ogBack').hidden = false; $('ogPrev').hidden = $('ogNext').hidden = true;
+  $('ogTitle').textContent = 'Word study';
+  try { if (!history.state?.ws) history.pushState({ sheet: 1, ws: 1 }, ''); } catch {}
+  body.innerHTML = '<p class="hint">Opening…</p>'; body.scrollTop = 0;
+  let ent;
+  try { ent = await lexEntry(d); } catch { body.innerHTML = '<p class="empty">The word study could not be loaded. It needs a connection the first time.</p>'; return; }
+  ent = ent || { l: word[0], t: word[1], g: word[2], p: '', d: '', s: [], n: 0, r: '', e: [] };
+  const lang = greek ? 'grc' : 'he', sense = ent.s.find(s => s[0] === d);
+  const books = new Map();
+  const refs = ent.r ? ent.r.split(' ').map(r => r.split('.').map(Number)) : [];
+  for (const [rb] of refs) books.set(rb, (books.get(rb) || 0) + 1);
+  wsList = { refs, shown: 0, lang };
+  body.innerHTML = `<div class="ws-head"><div class="ws-lemma" lang="${lang}" dir="${greek ? 'ltr' : 'rtl'}">${esc(ent.l || word[0])}</div>
+      <div class="ws-sub">${esc(ent.t)}${ent.t ? ' · ' : ''}${esc(eStrong(d))}${ent.p ? ' · ' + esc(posText(ent.p)) : ''}</div>
+      <div class="ws-gloss">${esc(sense ? sense[1] : ent.g)}</div></div>
+    <div class="ws-here"><div class="ws-k">In ${esc(BOOKS[b].name)} ${c}:${v}</div>
+      <div><span class="ws-form" lang="${lang}">${esc(word[0])}</span> <span class="ws-tr">${esc(word[1])}</span> · “${esc(word[2])}”</div>
+      ${word[4] ? `<div class="ws-morph">${esc(morphText(word[4], greek))}</div>` : ''}</div>
+    ${ent.e.length ? `<h3>Translated as</h3><div class="ws-chips">${ent.e.map(([w, n]) => `<span class="chip">${esc(w)} <b>${n.toLocaleString()}</b></span>`).join('')}</div>` : ''}
+    ${ent.d ? `<h3>Meaning</h3><div class="ws-def clamp">${ent.d}</div><button class="quiet ws-more">Show more</button>` : ''}
+    ${ent.s.length ? `<h3>Senses</h3><ul class="ws-senses">${ent.s.map(s => `<li${s[0] === d ? ' class="here"' : ''}>${esc(s[1])}</li>`).join('')}</ul>` : ''}
+    <h3>${ent.n.toLocaleString()} verse${ent.n === 1 ? '' : 's'}</h3>
+    ${books.size > 1 ? `<div class="ws-chips ws-books">${[...books].map(([bb, n]) => `<button class="chip" data-book="${bb}">${esc(BOOKS[bb].name)} <b>${n}</b></button>`).join('')}</div>` : ''}
+    <div class="list" id="wsVerses"></div><button class="pill ws-load" hidden>Show more verses</button>
+    <p class="il-credit">Lexicon: STEPBible.org brief lexicons (CC BY 4.0), from Abbott-Smith for Greek and BDB for Hebrew.</p>`;
+  const def = body.querySelector('.ws-def');
+  if (def && def.scrollHeight <= def.clientHeight + 4) { def.classList.remove('clamp'); body.querySelector('.ws-more').remove(); }
+  moreVerses();
+}
+async function moreVerses(from) {
+  const list = $('wsVerses'), L0 = wsList; if (!list) return;
+  if (from !== undefined) { list.innerHTML = ''; L0.shown = from; }
+  const slice = L0.refs.slice(L0.shown, L0.shown + 40); L0.shown += slice.length;
+  const rows = await Promise.all(slice.map(async ([b, c, v]) => {
+    const t = await getText('bsb', b, c).catch(() => null);
+    return `<button class="item" data-b="${b}" data-c="${c}" data-v="${v}"><span class="dot"></span>
+      <span><b>${esc(BOOKS[b].name)} ${c}:${v}</b><p>${esc(t?.verses[v - 1] || '')}</p></span><span></span></button>`;
+  }));
+  if (wsList !== L0) return;
+  list.insertAdjacentHTML('beforeend', rows.join(''));
+  $('wsBody').querySelector('.ws-load').hidden = L0.shown >= L0.refs.length;
+}
+$('wsBody').onclick = e => {
+  const t = e.target;
+  if (t.closest('.ws-more')) { const d = $('wsBody').querySelector('.ws-def'); d.classList.toggle('clamp'); t.closest('.ws-more').textContent = d.classList.contains('clamp') ? 'Show more' : 'Show less'; return; }
+  if (t.closest('.ws-load')) return moreVerses();
+  const bk = t.closest('[data-book]');
+  if (bk) { const i = wsList.refs.findIndex(r => r[0] === +bk.dataset.book); moreVerses(i); return $('wsVerses').scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+  const r = t.closest('a[data-r]');
+  if (r) {
+    const m = r.dataset.r.match(/^([1-3]?[A-Z][a-z]{1,2})\.(\d+)(?:\.(\d+))?/);
+    const b = m ? STEP.indexOf(m[1]) : -1;
+    if (b >= 0) { closeSheets(); goTo(b, +m[2], +(m[3] || 1), S.pos.t, true); }
+    return;
+  }
+  const it = t.closest('.item[data-b]');
+  if (it) { closeSheets(); goTo(+it.dataset.b, +it.dataset.c, +it.dataset.v, S.pos.t, true); }
+};
+function backToIl() { showIl(); requestAnimationFrame(() => ($('ogBody').scrollTop = og.scroll || 0)); }
+$('ogBack').onclick = () => { if (history.state?.ws) history.back(); else backToIl(); };
+$('vbOrig').onclick = () => { const C = view.C, v = selList()[0]; openOriginal(C.b, C.c, v); };
 
 /* ================= Relayout ================= */
 let relayoutTimer;
