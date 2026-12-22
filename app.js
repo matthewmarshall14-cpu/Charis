@@ -702,7 +702,7 @@ $('drBooks').onclick = e => {
 };
 drawer.querySelector('.dr-menu').onclick = e => {
   const g = e.target.closest('[data-go]')?.dataset.go; if (!g) return;
-  if (['hist', 'bm', 'notes', 'hl'].includes(g)) { libTab = g; return openSheet('lib'); }
+  if (['hist', 'bm', 'notes'].includes(g)) { libTab = g; return openSheet('lib'); }
   if (g === 'orig') { closeDrawer(true); const C = view ? view.C : S.pos; return openOriginal(C.b, C.c, view ? firstVerse(view.C, view.s) : S.pos.v); }
   if (g === 'backup') { openSheet('settings'); return setTimeout(() => $('dataHead').scrollIntoView({ block: 'start' }), 60); }
   openSheet(g);
