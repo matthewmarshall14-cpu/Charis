@@ -96,12 +96,16 @@ async function fetchOnline(tr, b, c) {
   if (onlineCache.has(k)) return onlineCache.get(k);
   const bk = BOOKS[b]; const key = S.set.keys[tr.key];
   if (!key) throw Object.assign(new Error(`Add your free ${tr.key === 'ab' ? 'API.Bible' : tr.abbr} key in Settings to read the ${tr.abbr}.`), { needKey: true });
-  let verses, attrib;
+  let verses, attrib, paras;
   if (tr.id === 'nlt') {
     const q = new URLSearchParams({ ref: `${bk.name.replace(/ /g, '')}.${c}`, version: 'NLT', key });
     const r = await fetch('https://api.nlt.to/api/passages?' + q);
     if (!r.ok) throw new Error('The NLT service answered ' + r.status);
-    const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+    const html = await r.text();
+    paras = [];
+    for (const m of html.matchAll(/<verse_export[^>]*\bvn="(\d+)"[^>]*>([\s\S]*?)<\/verse_export>/g))
+      if (/^<p\b/.test(m[2].replace(/<h[23][^>]*>[\s\S]*?<\/h[23]>/g, '').trim())) paras.push(+m[1]);
+    const doc = new DOMParser().parseFromString(html, 'text/html');
     doc.querySelectorAll('.tn,.tn-ref,a.a-tn,h2,h3,.subhead,.chapter-number,.sp').forEach(e => e.remove());
     verses = [];
     doc.querySelectorAll('verse_export').forEach(el => {
@@ -115,8 +119,9 @@ async function fetchOnline(tr, b, c) {
     const id = tr.id.slice(3);
     const j = await abFetch(`/bibles/${encodeURIComponent(id)}/chapters/${bk.code}.${c}?content-type=text&include-notes=false&include-titles=false&include-chapter-numbers=false&include-verse-numbers=true&include-verse-spans=false`, key);
     verses = parseBracketed(j.data.content || ''); attrib = j.data.copyright || '';
+    paras = [...(j.data.content || '').matchAll(/(?:^|\n)\s*\[(\d+)\]/g)].map(m => +m[1]);
   }
-  const v = { verses, attrib };
+  const v = { verses, attrib, paras: paras && paras.length > 1 ? paras : null };
   onlineCache.set(k, v);
   return v;
 }
@@ -155,7 +160,7 @@ function computeLayout() {
   const padTop = 46, padBot = 42;
   const cw = pw - 2 * padX, ch = Math.max(120, ph - padTop - padBot);
   return { W, H, spread, pw, ph, rects, padX, padTop, padBot, cw, ch, gap: 2 * padX,
-    sig: [W, H, spread, imm, S.set.size, S.set.lead, S.set.font, S.set.flow, fontGen].join() };
+    sig: [W, H, spread, imm, S.set.size, S.set.lead, S.set.font, S.set.flow, fontGen, paraGen].join() };
 }
 
 /* ================= Chapters → pages ================= */
@@ -178,6 +183,20 @@ function titleHTML(b) {
   const hs = Math.round(Math.max(10, Math.min(15, n * 0.2, L.cw * 0.92 / (head.length * 0.95))));
   return `<div class="tp" style="height:${L.ch}px"><div class="tp-h" style="font-size:${hs}px">${head}</div><div class="tp-n" style="font-size:${n}px">${esc(name)}</div></div>`;
 }
+// Paragraphs: where each translation starts a new paragraph (or a line of poetry), as verse numbers.
+// The built-in translations read them from data/para.json (made by tools/build-paragraphs.py from the
+// publishers' marked-up editions); the online ones from the service's own markup.
+let paraData = null, paraLoading = null, paraGen = 0;
+function loadParas() {
+  if (paraData || paraLoading) return;
+  paraLoading = fetch('data/para.json').then(r => r.json()).then(d => { paraData = d; paraGen++; relayoutSoon(); })
+    .catch(() => { paraLoading = null; });
+}
+function paraStarts(t, b, c, txt) {
+  const tr = trInfo(t);
+  if (tr.local) { if (!paraData) { loadParas(); return null; } const a = paraData[tr.id]?.[b]?.[c - 1]; return a ? new Set(a) : null; }
+  return txt.paras ? new Set(txt.paras) : null;
+}
 function chapterHTML(t, b, c, txt) {
   const bk = BOOKS[b];
   let h = (c === 1 ? titleHTML(b) : '') + `<div class="ch-head"><span class="bk">${esc(bk.name)} ${c}</span></div>`;
@@ -186,8 +205,18 @@ function chapterHTML(t, b, c, txt) {
     const v = i + 1, k = `${b}.${c}.${v}`, hl = S.ann.hl[k];
     const mk = (S.ann.notes[k] ? `<span class="mk" data-note="${k}">${ICON_NOTE}</span>` : '') + (S.ann.bm[k] ? `<span class="mk bm">${ICON_BM}</span>` : '');
     return `<span class="v${hl ? ' hl-' + hl.c : ''}" data-v="${v}"><sup>${v}</sup>${esc(tx)}${mk}</span>${S.set.flow === 'para' ? ' ' : ''}`;
-  }).join('');
-  h += S.set.flow === 'para' ? `<p>${spans}</p>` : spans;
+  });
+  if (S.set.flow === 'para') {
+    // One <p> per paragraph of the translation; without paragraph data, the chapter is one paragraph.
+    const starts = paraStarts(t, b, c, txt);
+    let open = false;
+    txt.verses.forEach((tx, i) => {
+      if (!tx) return;
+      if (!open || starts?.has(i + 1)) { h += (open ? '</p>' : '') + '<p>'; open = true; }
+      h += spans[i];
+    });
+    if (open) h += '</p>';
+  } else h += spans.join('');
   if (txt.attrib) h += `<div class="attrib">${esc(txt.attrib)}</div>`;
   return h;
 }

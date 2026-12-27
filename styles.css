@@ -187,6 +187,7 @@ body.immersive.bars-up #immBtn svg{transform:rotate(180deg)}
 /* ---------- Text on the page ---------- */
 .flow{font:400 var(--size)/var(--lead) var(--text);color:var(--ink);column-fill:auto;orphans:2;widows:2;hyphens:manual;text-align:left}
 .flow p{margin:0}
+.flow p+p{margin-top:.55em}
 @font-face{font-family:"Charis Script";src:url(fonts/title/allura.woff2) format("woff2");font-weight:400;font-display:block}
 @font-face{font-family:"Charis Caps";src:url(fonts/title/josefin-sans.woff2) format("woff2");font-weight:300;font-display:block}
 .flow .tp{break-after:column;break-inside:avoid;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:var(--ink);padding-bottom:6%;box-sizing:border-box}
