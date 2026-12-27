@@ -136,10 +136,10 @@
       <select id="sDrawer"><option value="classic">Slate and gold</option><option value="theme">Match the theme</option></select></label>
     <label class="row">Text size <input id="sSize" type="range" min="14" max="28" step="1"></label>
     <label class="row">Line spacing <input id="sLead" type="range" min="1.4" max="2.1" step="0.05"></label>
-    <div class="row col"><span id="fontLabel">Typeface</span>
-      <div id="sFont" class="fonts" role="radiogroup" aria-labelledby="fontLabel"></div></div>
     <label class="row">Verses
       <select id="sFlow"><option value="lines">Each verse on its own line</option><option value="para">Flowing paragraph</option></select></label>
+    <div class="row col"><span id="fontLabel">Typeface</span>
+      <div id="sFont" class="fonts" role="radiogroup" aria-labelledby="fontLabel"></div></div>
     <h3>Pages</h3>
     <label class="row">Layout
       <select id="sLayout"><option value="auto">Automatic (two pages when unfolded)</option><option value="single">Always one page</option><option value="spread">Always two pages</option></select></label>
@@ -158,7 +158,7 @@
     <button id="abList" class="pill">Find translations for my API.Bible key</button>
     <div id="abResults"></div>
     <h3>Share</h3>
-    <p class="hint">Send Charis to a friend. Their highlights and notes stay on their own device.</p>
+    <p class="hint">Send Charis to a friend.</p>
     <div class="btns"><button id="shareBtn" class="pill">Share Charis</button><button id="tourBtn" class="pill">Welcome tour</button></div>
     <h3 id="dataHead">Backup</h3>
     <p class="hint">Highlights, notes and bookmarks are saved on this device. Copy them to keep a backup, or paste a backup to restore it.</p>
@@ -186,25 +186,25 @@
       <section class="w-slide">
         <img src="icons/icon-maskable-512.png" alt="" width="96" height="96" class="w-logo">
         <h2 id="wTitle">Welcome to Charis</h2>
-        <p>A Bible that reads like a book: one page on a phone, two pages side by side on a wide or unfolded screen.</p>
+        <p>Unfold and explore God’s word.</p>
       </section>
       <section class="w-slide">
-        <div class="w-art" aria-hidden="true"><svg viewBox="0 0 64 64"><rect x="10" y="8" width="44" height="48" rx="4"/><path d="M20 20h24M20 28h24M20 36h16"/><path class="w-acc" d="M46 46 34 46m4-4-4 4 4 4"/></svg></div>
+        <div class="w-art w-turn" aria-hidden="true"><div class="w-ph"><div class="w-pg a"><b class="w-h"></b><i class="ln"></i><i class="ln"></i><i class="ln"></i><i class="ln"></i><i class="ln"></i></div><div class="w-pg b"><b class="w-h"></b><i class="ln"></i><i class="ln"></i><i class="ln"></i><i class="ln"></i><i class="ln"></i></div><span class="w-fin"></span></div></div>
         <h2>Turn the page</h2>
         <p>Swipe left or right to turn the page. Tap the book and chapter at the top to jump anywhere.</p>
       </section>
       <section class="w-slide">
-        <div class="w-art" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M10 18h44M10 28h44M10 38h30"/><rect class="w-hl" x="8" y="23" width="48" height="10" rx="3"/><path d="M10 28h44"/></svg></div>
+        <div class="w-art w-tap" aria-hidden="true"><div class="w-ph"><div class="w-pg"><b class="w-h"></b><i class="ln"></i><i class="ln"></i><i class="ln w-hl"></i><i class="ln w-hl"></i><i class="ln"></i></div><div class="w-bar"><u></u><u></u><u></u><u></u></div><span class="w-fin"></span></div></div>
         <h2>Tap a verse</h2>
         <p>Tap any verse to highlight it, write a note, bookmark it, copy it, or read it in the original Hebrew or Greek.</p>
       </section>
       <section class="w-slide">
-        <div class="w-art" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M12 18h40M12 32h40M12 46h40"/></svg></div>
+        <div class="w-art w-menu" aria-hidden="true"><div class="w-ph"><div class="w-top"><i></i><i></i><i></i></div><div class="w-pg"><i class="ln"></i><i class="ln"></i><i class="ln"></i><i class="ln"></i><i class="ln"></i></div><div class="w-dr"><s class="w-sr"></s><em></em><em></em><em></em><em></em></div><span class="w-fin"></span></div></div>
         <h2>Open the menu</h2>
         <p>The &#9776; button opens search, bookmarks, notes, history and every book of the Bible. The gear inside it opens Settings, where you can change the translation, font and theme.</p>
       </section>
       <section class="w-slide" id="wInstall">
-        <div class="w-art" aria-hidden="true"><svg viewBox="0 0 64 64"><rect x="18" y="6" width="28" height="52" rx="5"/><path class="w-acc" d="M32 20v16m-6-6 6 6 6-6"/><path d="M28 50h8"/></svg></div>
+        <div class="w-art w-inst" aria-hidden="true"><div class="w-ph w-home"><div class="w-grid"><u></u><u></u><u></u><u></u><u></u><u></u><u></u><u class="w-app"><img src="icons/icon-maskable-512.png" alt=""></u></div><span class="w-fin"></span></div></div>
         <h2>Add it to your home screen</h2>
         <p id="wInstallText"></p>
         <button class="pill solid" id="wInstallBtn" hidden>Install Charis</button>

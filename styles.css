@@ -372,13 +372,62 @@ body.immersive #book.spread .page{box-shadow:none;border-radius:0}
 .w-slide p{margin:0;font-size:16px;line-height:1.55;color:var(--soft);max-width:34ch}
 .w-slide .pill{margin-top:10px}
 .w-logo{border-radius:22px}
-.w-art{width:96px;height:96px;border-radius:24px;display:grid;place-items:center;background:color-mix(in srgb,var(--accent) 12%,transparent)}
-.w-art svg{width:60px;height:60px;fill:none;stroke:var(--ink);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
-.w-art .w-acc{stroke:var(--accent);stroke-width:3}
-.w-art .w-hl{fill:color-mix(in srgb,#f5c542 55%,transparent);stroke:none}
 .w-foot{display:flex;align-items:center;gap:12px;padding:18px 24px 22px}
 .w-dots{flex:1;display:flex;gap:7px}
 .w-dots i{width:8px;height:8px;border-radius:50%;background:var(--line);transition:background .2s,width .2s}
 .w-dots i.on{width:22px;border-radius:4px;background:var(--accent)}
 .w-foot .pill{min-width:120px;min-height:44px;font-size:15px}
 @media(prefers-reduced-motion:reduce){#welcome{animation:none}.w-dots i{transition:none}}
+
+/* Tour animations: a small phone that acts out each step, on a 4 s loop */
+.w-art{width:168px;height:168px;border-radius:28px;display:grid;place-items:center;background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.w-ph{position:relative;width:96px;height:140px;border-radius:16px;border:3px solid color-mix(in srgb,var(--ink) 75%,transparent);background:var(--page);overflow:hidden;box-sizing:border-box}
+.w-pg{position:absolute;inset:0;padding:16px 10px 0;display:flex;flex-direction:column;gap:7px;background:var(--page)}
+.w-pg .w-h{display:block;width:55%;height:7px;border-radius:3px;background:var(--ink);margin-bottom:3px}
+.w-pg .ln{display:block;height:4px;border-radius:2px;background:color-mix(in srgb,var(--ink) 30%,transparent)}
+.w-pg .ln:nth-of-type(3n){width:70%}
+.w-fin{position:absolute;width:22px;height:22px;border-radius:50%;background:color-mix(in srgb,var(--accent) 45%,transparent);border:2px solid var(--accent);box-sizing:border-box;opacity:0;pointer-events:none}
+/* Turn the page: a finger swipes left, the next page slides in */
+.w-turn .w-pg.b{transform:translateX(100%)}
+.w-turn .w-pg.b .w-h{width:40%;background:var(--accent)}
+.w-turn .w-pg.a{animation:wTurnA 4s ease-in-out infinite}
+.w-turn .w-pg.b{animation:wTurnB 4s ease-in-out infinite}
+.w-turn .w-fin{top:70px;animation:wSwipe 4s ease-in-out infinite}
+@keyframes wTurnA{0%,30%{transform:none}50%,85%{transform:translateX(-100%)}86%,100%{transform:none}}
+@keyframes wTurnB{0%,30%{transform:translateX(100%)}50%,85%{transform:none}86%,100%{transform:translateX(100%)}}
+@keyframes wSwipe{0%,8%{left:62px;opacity:0}14%{left:62px;opacity:1}48%{left:4px;opacity:1}56%,100%{left:4px;opacity:0}}
+/* Tap a verse: a tap, the verse turns yellow, the verse bar rises */
+.w-tap .w-hl{transition:none;animation:wHl 4s ease infinite}
+.w-tap .w-fin{left:40px;top:56px;animation:wTap 4s ease infinite}
+.w-bar{position:absolute;left:6px;right:6px;bottom:6px;height:22px;border-radius:11px;background:var(--chrome);box-shadow:0 2px 8px var(--shade);display:flex;align-items:center;justify-content:space-around;padding:0 6px;animation:wBar 4s ease infinite}
+.w-bar u{width:11px;height:11px;border-radius:50%;background:var(--hl-yellow);border:1px solid color-mix(in srgb,var(--ink) 20%,transparent)}
+.w-bar u:nth-child(2){background:var(--hl-green)}.w-bar u:nth-child(3){background:var(--hl-blue)}.w-bar u:nth-child(4){background:var(--hl-pink)}
+@keyframes wTap{0%,15%{opacity:0;transform:scale(1.6)}25%{opacity:1;transform:scale(1)}32%{transform:scale(.8)}45%,100%{opacity:0;transform:scale(.8)}}
+@keyframes wHl{0%,28%{background:color-mix(in srgb,var(--ink) 30%,transparent);box-shadow:none}36%,90%{background:color-mix(in srgb,var(--ink) 30%,transparent);box-shadow:0 0 0 4px #f5d34d}100%{box-shadow:none}}
+@keyframes wBar{0%,32%{transform:translateY(40px)}42%,88%{transform:none}96%,100%{transform:translateY(40px)}}
+/* Open the menu: a tap on the three lines, the slate menu slides in */
+.w-top{position:absolute;left:0;right:0;top:0;height:22px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;justify-content:center;gap:2.5px;padding-left:8px;background:var(--chrome);z-index:1}
+.w-top i{display:block;width:11px;height:2px;border-radius:1px;background:var(--ink)}
+.w-menu .w-pg{top:22px;padding-top:12px}
+.w-dr{position:absolute;inset:0 30% 0 0;z-index:2;background:linear-gradient(165deg,#3d4954,#232a31);padding:12px 8px;display:flex;flex-direction:column;gap:9px;box-sizing:border-box;transform:translateX(-102%);animation:wDr 4s cubic-bezier(.2,.8,.2,1) infinite}
+.w-dr .w-sr{display:block;height:10px;border-radius:5px;border:1px solid rgba(232,189,94,.4);margin-bottom:3px}
+.w-dr em{display:block;height:4px;border-radius:2px;background:rgba(232,189,94,.75)}
+.w-dr em:nth-of-type(2n){width:65%}
+.w-menu .w-fin{left:2px;top:0;z-index:3;animation:wTap 4s ease infinite}
+@keyframes wDr{0%,30%{transform:translateX(-102%)}44%,85%{transform:none}96%,100%{transform:translateX(-102%)}}
+/* Add to home screen: the Charis icon joins the other apps */
+.w-home{background:linear-gradient(160deg,color-mix(in srgb,var(--accent) 22%,var(--page)),var(--page))}
+.w-grid{position:absolute;inset:18px 10px auto;display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.w-grid u{aspect-ratio:1;border-radius:7px;background:color-mix(in srgb,var(--ink) 18%,transparent)}
+.w-grid .w-app{background:none;animation:wPop 4s cubic-bezier(.3,1.6,.5,1) infinite}
+.w-grid .w-app img{width:100%;height:100%;border-radius:7px;display:block}
+.w-inst .w-fin{display:none}
+@keyframes wPop{0%,25%{transform:scale(0);opacity:0}40%,90%{transform:scale(1);opacity:1}100%{transform:scale(1);opacity:0}}
+/* Reduce Motion: each scene holds its finished frame */
+@media(prefers-reduced-motion:reduce){
+  .w-art *{animation:none!important}
+  .w-fin{display:none}
+  .w-turn .w-pg.a{transform:translateX(-100%)}.w-turn .w-pg.b{transform:none}
+  .w-tap .w-hl{box-shadow:0 0 0 4px #f5d34d}
+  .w-dr{transform:none}
+}
