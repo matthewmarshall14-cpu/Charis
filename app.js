@@ -161,9 +161,26 @@ function computeLayout() {
 /* ================= Chapters → pages ================= */
 const ICON_NOTE = '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>';
 const ICON_BM = '<svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></svg>';
+// Title pages: a lettered page before chapter 1 of each book.
+const ORD = { 1: 'FIRST ', 2: 'SECOND ', 3: 'THIRD ' };
+function titleParts(b) {
+  const bk = BOOKS[b], m = bk.name.match(/^(\d) (.+)$/), num = m ? ORD[m[1]] : '', base = m ? m[2] : bk.name;
+  if (bk.code === 'SNG') return ['THE SONG OF', 'Solomon'];
+  if (bk.cat === 'gospel') return ['THE GOSPEL OF', base];
+  if (bk.cat === 'acts') return ['THE ACTS OF THE', 'Apostles'];
+  if (bk.cat === 'paul' || bk.code === 'HEB') return [`THE ${num}LETTER TO${/^(Timothy|Titus|Philemon)$/.test(base) ? '' : ' THE'}`, base];
+  if (bk.cat === 'general') return [`THE ${num}LETTER OF`, base];
+  return [`THE ${num}BOOK OF`, base];
+}
+function titleHTML(b) {
+  const [head, name] = titleParts(b);
+  const n = Math.round(Math.min(L.cw * 0.27, L.ch * 0.2, L.cw * 0.92 / (name.length * 0.42)));
+  const hs = Math.round(Math.max(10, Math.min(15, n * 0.2, L.cw * 0.92 / (head.length * 0.95))));
+  return `<div class="tp" style="height:${L.ch}px"><div class="tp-h" style="font-size:${hs}px">${head}</div><div class="tp-n" style="font-size:${n}px">${esc(name)}</div></div>`;
+}
 function chapterHTML(t, b, c, txt) {
   const bk = BOOKS[b];
-  let h = `<div class="ch-head"><span class="bk">${esc(bk.name)} ${c}</span></div>`;
+  let h = (c === 1 ? titleHTML(b) : '') + `<div class="ch-head"><span class="bk">${esc(bk.name)} ${c}</span></div>`;
   const spans = txt.verses.map((tx, i) => {
     if (!tx) return '';
     const v = i + 1, k = `${b}.${c}.${v}`, hl = S.ann.hl[k];
@@ -248,7 +265,7 @@ function peekTarget(dir) {
 function pageEl(C, p, side, rect) {
   const el = document.createElement('div');
   const blank = !C || p >= C.n;
-  el.className = 'page ' + side + (blank ? ' blank' : '');
+  el.className = 'page ' + side + (blank ? ' blank' : '') + (!blank && C.c === 1 && p === 0 && !C.err ? ' title' : '');
   if (rect) Object.assign(el.style, { left: rect.x + 'px', top: rect.y + 'px', width: rect.w + 'px', height: rect.h + 'px' });
   if (blank) { el.innerHTML = `<div class="win" style="inset:0"></div>`; return el; }
   const bk = BOOKS[C.b], tr = trInfo(C.t);
@@ -485,7 +502,7 @@ document.addEventListener('keydown', e => {
 async function goTo(b, c, v = 1, t = S.pos.t, flash = false) {
   $('loading').hidden = !!view;
   const C = await loadChapter(t, b, c);
-  view = { C, s: startFor(C, v) };
+  view = { C, s: c === 1 && v === 1 ? 0 : startFor(C, v) }; // chapter 1 opens on its title page
   render(); prefetch();
   S.hist = [{ b, c }, ...S.hist.filter(h => h.b !== b || h.c !== c)].slice(0, 40);
   store.set('hist', S.hist);

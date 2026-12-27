@@ -181,6 +181,12 @@ body.immersive.bars-up #immBtn svg{transform:rotate(180deg)}
 /* ---------- Text on the page ---------- */
 .flow{font:400 var(--size)/var(--lead) var(--text);color:var(--ink);column-fill:auto;orphans:2;widows:2;hyphens:manual;text-align:left}
 .flow p{margin:0}
+@font-face{font-family:"Charis Script";src:url(fonts/title/allura.woff2) format("woff2");font-weight:400;font-display:block}
+@font-face{font-family:"Charis Caps";src:url(fonts/title/josefin-sans.woff2) format("woff2");font-weight:300;font-display:block}
+.flow .tp{break-after:column;break-inside:avoid;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:var(--ink);padding-bottom:6%;box-sizing:border-box}
+.flow .tp-h{font-family:"Charis Caps",var(--sans);font-weight:300;line-height:1.2;letter-spacing:.34em;padding-left:.34em}
+.flow .tp-n{font-family:"Charis Script",cursive;font-weight:400;line-height:1.15;margin-top:.08em;white-space:nowrap}
+.page.title .run{visibility:hidden}
 .flow .ch-head{break-inside:avoid;margin:0 0 .6em;display:flex;align-items:baseline;gap:.4em;flex-wrap:wrap}
 .flow .ch-head .bk{font:600 1.45em/1.15 var(--text);letter-spacing:-.01em}
 .flow .ch-head .cn{font:500 .8em/1 var(--sans);color:var(--soft)}
