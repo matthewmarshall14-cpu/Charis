@@ -1207,6 +1207,62 @@ new ResizeObserver(relayoutSoon).observe(stage);
 
 /* ================= Misc ================= */
 let toastTimer;
+/* ================= First-launch welcome and sharing ================= */
+// A new device (no saved place or settings yet) gets a short tour once. Settings can show it again.
+const firstRun = !store.get('welcomed', false) && localStorage.getItem(PREFIX + 'pos') === null && localStorage.getItem(PREFIX + 'settings') === null;
+let installEvt = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (!$('welcome').hidden) installText(); });
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function installText() {
+  const t = $('wInstallText'), b = $('wInstallBtn');
+  b.hidden = !installEvt;
+  t.textContent = installEvt ? 'Install Charis so it opens like an app, full screen, even offline.'
+    : isIOS ? 'In Safari, tap the Share button, then “Add to Home Screen”. Charis then opens like an app, even offline.'
+    : 'In Chrome, tap the ⋮ menu, then “Install app” or “Add to Home screen”. Charis then opens like an app, even offline.';
+}
+function openWelcome() {
+  const w = $('welcome'), track = $('wTrack');
+  // Already installed: no need for the last slide.
+  $('wInstall').hidden = installed.matches;
+  const slides = [...track.children].filter(el => !el.hidden);
+  $('wDots').innerHTML = slides.map(() => '<i></i>').join('');
+  installText();
+  w.hidden = false; track.scrollLeft = 0; mark();
+  setTimeout(() => $('wNext').focus(), 50);
+  function at() { return Math.round(track.scrollLeft / track.clientWidth); }
+  function mark() {
+    const i = at();
+    [...$('wDots').children].forEach((d, k) => d.classList.toggle('on', k === i));
+    $('wNext').textContent = i >= slides.length - 1 ? 'Start reading' : 'Next';
+  }
+  track.onscroll = () => requestAnimationFrame(mark);
+  const done = () => { w.hidden = true; store.set('welcomed', true); };
+  $('wNext').onclick = () => {
+    const i = at();
+    if (i >= slides.length - 1) return done();
+    track.scrollTo({ left: (i + 1) * track.clientWidth, behavior: reduced.matches ? 'auto' : 'smooth' });
+  };
+  $('wSkip').onclick = done;
+  $('wInstallBtn').onclick = async () => {
+    if (!installEvt) return;
+    installEvt.prompt();
+    try { await installEvt.userChoice; } catch {}
+    installEvt = null; installText();
+  };
+  w.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); done(); } };
+}
+$('tourBtn').onclick = () => { closeSheets(true); openWelcome(); };
+$('shareBtn').onclick = async () => {
+  const url = 'https://matthewmarshall14-cpu.github.io/Charis/';
+  const data = { title: 'Charis', text: 'Charis: a Bible app that reads like a book.', url };
+  try {
+    if (navigator.share) return await navigator.share(data);
+  } catch (e) { if (e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch { prompt('Copy this link:', url); }
+};
+if (firstRun) setTimeout(openWelcome, 400);
+store.set('welcomed', store.get('welcomed', false) || !firstRun);
+
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2200); }
 
 if ('serviceWorker' in navigator && location.protocol === 'https:' && window.top === window) {

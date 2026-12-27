@@ -358,3 +358,27 @@ body.immersive #book.spread .page{box-shadow:none;border-radius:0}
 .ws-more{margin-top:4px;padding:0}
 .ws-senses{margin:0;padding-left:20px;line-height:1.7}.ws-senses .here{font-weight:700}
 .ws-load{margin:14px auto 0;display:block}
+
+/* First-launch welcome */
+#welcome{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:calc(16px + var(--safe-t)) 16px calc(16px + var(--safe-b));background:color-mix(in srgb,#000 45%,transparent);animation:wFade .25s ease-out}
+#welcome[hidden]{display:none}
+@keyframes wFade{from{opacity:0}}
+.w-card{position:relative;width:min(440px,100%);max-height:100%;display:flex;flex-direction:column;background:var(--chrome);color:var(--ink);border-radius:24px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+.w-skip{position:absolute;top:8px;right:8px;z-index:1;min-height:44px;padding:0 14px;font-size:15px;font-weight:600;color:var(--soft)}
+.w-track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain}
+.w-track::-webkit-scrollbar{display:none}
+.w-slide{flex:0 0 100%;scroll-snap-align:center;box-sizing:border-box;padding:48px 28px 8px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px;overflow-y:auto}
+.w-slide h2{margin:6px 0 0;font:600 26px/1.2 Literata,Georgia,serif}
+.w-slide p{margin:0;font-size:16px;line-height:1.55;color:var(--soft);max-width:34ch}
+.w-slide .pill{margin-top:10px}
+.w-logo{border-radius:22px}
+.w-art{width:96px;height:96px;border-radius:24px;display:grid;place-items:center;background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.w-art svg{width:60px;height:60px;fill:none;stroke:var(--ink);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.w-art .w-acc{stroke:var(--accent);stroke-width:3}
+.w-art .w-hl{fill:color-mix(in srgb,#f5c542 55%,transparent);stroke:none}
+.w-foot{display:flex;align-items:center;gap:12px;padding:18px 24px 22px}
+.w-dots{flex:1;display:flex;gap:7px}
+.w-dots i{width:8px;height:8px;border-radius:50%;background:var(--line);transition:background .2s,width .2s}
+.w-dots i.on{width:22px;border-radius:4px;background:var(--accent)}
+.w-foot .pill{min-width:120px;min-height:44px;font-size:15px}
+@media(prefers-reduced-motion:reduce){#welcome{animation:none}.w-dots i{transition:none}}
