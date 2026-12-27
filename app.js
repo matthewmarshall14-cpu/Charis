@@ -716,7 +716,7 @@ drawer.querySelector('.dr-tabs').onclick = e => {
 $('drBooks').onclick = async e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.v) { closeDrawer(); return goTo(+t.dataset.b, +t.dataset.c, +t.dataset.v, S.pos.t, 'pulse'); }
-  if (t.dataset.back) { drVerse = null; return renderDrawer(); }
+  if (t.dataset.back) { drVerse = null; renderDrawer(); return fitOpen(); }
   if (t.dataset.c) {
     const b = +t.dataset.b, c = +t.dataset.c;
     // The verse count comes from the translation being read, or the built-in BSB.
@@ -725,22 +725,22 @@ $('drBooks').onclick = async e => {
     const n = txt.verses.length || 1;
     if (n === 1) { closeDrawer(); return goTo(b, c); }
     drVerse = { b, c, n }; renderDrawer();
-    const vs = $('drBooks').querySelector('.dr-vs'), bottom = drTop(vs) + vs.offsetHeight + 12 - drawer.clientHeight;
-    if (bottom > drawer.scrollTop) drawer.scrollTo({ top: bottom, behavior: reduced.matches ? 'auto' : 'smooth' });
-    return;
+    return fitOpen();
   }
   const b = +t.dataset.b;
   drOpen = drOpen === b ? null : b; drVerse = null;
   renderDrawer();
-  const ch = $('drBooks').querySelector('.dr-ch');
-  if (ch) {
-    // Keep the book's name in view under the tabs, with as many chapters below it as fit.
-    const head = $('drBooks').querySelector('.dr-book.open'), tabsH = drawer.querySelector('.dr-tabs').offsetHeight;
-    const top = drTop(head) - tabsH - 4, bottom = drTop(ch) + ch.offsetHeight + 12 - drawer.clientHeight;
-    const to = Math.min(top, Math.max(drawer.scrollTop, bottom));
-    if (to !== drawer.scrollTop) drawer.scrollTo({ top: to, behavior: reduced.matches ? 'auto' : 'smooth' });
-  }
+  fitOpen();
 };
+// Keep the open book's name in view under the tabs, with as much of its chapters or verses below it as fits.
+// Called after the grid changes, since picking a chapter far down a long book leaves a short verse grid above.
+function fitOpen() {
+  const ch = $('drBooks').querySelector('.dr-ch'); if (!ch) return;
+  const head = $('drBooks').querySelector('.dr-book.open'), tabsH = drawer.querySelector('.dr-tabs').offsetHeight;
+  const top = drTop(head) - tabsH - 4, bottom = drTop(ch) + ch.offsetHeight + 12 - drawer.clientHeight;
+  const to = Math.min(top, Math.max(drawer.scrollTop, bottom));
+  if (Math.abs(to - drawer.scrollTop) > 1) drawer.scrollTo({ top: to, behavior: reduced.matches ? 'auto' : 'smooth' });
+}
 drawer.querySelector('.dr-gear').onclick = () => openSheet('settings');
 drawer.querySelector('.dr-menu').onclick = e => {
   const g = e.target.closest('[data-go]')?.dataset.go; if (!g) return;
