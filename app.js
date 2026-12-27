@@ -506,7 +506,8 @@ async function goTo(b, c, v = 1, t = S.pos.t, flash = false) {
   render(); prefetch();
   S.hist = [{ b, c }, ...S.hist.filter(h => h.b !== b || h.c !== c)].slice(0, 40);
   store.set('hist', S.hist);
-  if (flash && v > 1) { S.sel = new Set([v]); applySel(); showBar(); }
+  if (flash === 'pulse') { const el = bookEl.querySelector(`.v[data-v="${v}"]`); if (el && !(c === 1 && v === 1)) { el.classList.add('pulse'); setTimeout(() => el.classList.remove('pulse'), 1800); } }
+  else if (flash && v > 1) { S.sel = new Set([v]); applySel(); showBar(); }
 }
 function setTranslation(t) {
   const tr = trInfo(t);
@@ -657,11 +658,11 @@ $('searchBtn').onclick = () => openSheet('search');
 
 /* ---------- Slide-out menu with the books of the Bible ---------- */
 const drawer = $('drawer');
-let drOpen = null, drT = 0;   // drT: the testament shown, 0 (Old) or 39 (New)
+let drOpen = null, drT = 0, drVerse = null; // drT: the testament shown, 0 (Old) or 39 (New); drVerse: {b, c, n} while verses show
 const drawerOpen = () => document.body.classList.contains('drawer-open');
 function openDrawer(books) {
   closeSheets(true); clearSel();
-  drOpen = null;
+  drOpen = null; drVerse = null;
   drT = (view ? view.C.b : S.pos.b) >= 39 ? 39 : 0;
   renderDrawer(); markTabs();
   document.body.classList.add('drawer-open'); drawer.inert = false; $('menuBtn').setAttribute('aria-expanded', 'true');
@@ -679,9 +680,13 @@ function renderDrawer() {
   const cur = view ? view.C : { b: S.pos.b, c: S.pos.c };
   const chapters = b => `<div class="dr-ch" role="group" aria-label="${esc(b.name)} chapters">` +
     Array.from({ length: b.chapters }, (_, i) => `<button data-b="${b.i}" data-c="${i + 1}"${b.i === cur.b && i + 1 === cur.c ? ' class="here" aria-current="true"' : ''}>${i + 1}</button>`).join('') + '</div>';
+  // After a chapter is picked: its verses, with a way back to the chapters.
+  const verses = ({ b, c, n }) => `<div class="dr-ch dr-vs" role="group" aria-label="${esc(BOOKS[b].name)} ${c} verses">` +
+    `<button class="dr-back" data-back="1" aria-label="Back to chapters"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>Chapter ${c}<span>Verse</span></button>` +
+    Array.from({ length: n }, (_, i) => `<button data-b="${b}" data-c="${c}" data-v="${i + 1}"${b === cur.b && c === cur.c && i + 1 === S.pos.v ? ' class="here" aria-current="true"' : ''}>${i + 1}</button>`).join('') + '</div>';
   $('drBooks').innerHTML = BOOKS.filter(b => drT ? b.i >= 39 : b.i < 39).map(b =>
     `<button class="dr-book${b.i === drOpen ? ' open' : ''}${b.i === cur.b ? ' here' : ''}" data-b="${b.i}" aria-expanded="${b.i === drOpen}">` +
-    `<i class="cat-${b.cat}" title="${esc(CATS[b.cat].label)}"></i>${esc(b.name)}</button>` + (b.i === drOpen ? chapters(b) : '')).join('');
+    `<i class="cat-${b.cat}" title="${esc(CATS[b.cat].label)}"></i>${esc(b.name)}</button>` + (b.i === drOpen ? (drVerse && drVerse.b === b.i ? verses(drVerse) : chapters(b)) : '')).join('');
 }
 // Where a part of the menu sits in the menu's own scrolling.
 const drTop = el => el.getBoundingClientRect().top - drawer.getBoundingClientRect().top + drawer.scrollTop;
@@ -694,7 +699,7 @@ function markTabs() {
 let drFade = 0;
 drawer.querySelector('.dr-tabs').onclick = e => {
   const t = e.target.closest('[data-t]'); if (!t || +t.dataset.t === drT) return;
-  drT = +t.dataset.t; drOpen = null; markTabs();
+  drT = +t.dataset.t; drOpen = null; drVerse = null; markTabs();
   const list = $('drBooks'), tabs = drawer.querySelector('.dr-tabs'), job = ++drFade;
   const swap = () => {
     if (job !== drFade) return;
@@ -708,11 +713,24 @@ drawer.querySelector('.dr-tabs').onclick = e => {
   list.classList.add('fade-out');
   setTimeout(swap, 160);
 };
-$('drBooks').onclick = e => {
+$('drBooks').onclick = async e => {
   const t = e.target.closest('button'); if (!t) return;
-  if (t.dataset.c) { closeDrawer(); return goTo(+t.dataset.b, +t.dataset.c); }
+  if (t.dataset.v) { closeDrawer(); return goTo(+t.dataset.b, +t.dataset.c, +t.dataset.v, S.pos.t, 'pulse'); }
+  if (t.dataset.back) { drVerse = null; return renderDrawer(); }
+  if (t.dataset.c) {
+    const b = +t.dataset.b, c = +t.dataset.c;
+    // The verse count comes from the translation being read, or the built-in BSB.
+    let txt = peekText(S.pos.t, b, c);
+    if (!txt) try { txt = await getText('bsb', b, c); } catch { closeDrawer(); return goTo(b, c); }
+    const n = txt.verses.length || 1;
+    if (n === 1) { closeDrawer(); return goTo(b, c); }
+    drVerse = { b, c, n }; renderDrawer();
+    const vs = $('drBooks').querySelector('.dr-vs'), bottom = drTop(vs) + vs.offsetHeight + 12 - drawer.clientHeight;
+    if (bottom > drawer.scrollTop) drawer.scrollTo({ top: bottom, behavior: reduced.matches ? 'auto' : 'smooth' });
+    return;
+  }
   const b = +t.dataset.b;
-  drOpen = drOpen === b ? null : b;
+  drOpen = drOpen === b ? null : b; drVerse = null;
   renderDrawer();
   const ch = $('drBooks').querySelector('.dr-ch');
   if (ch) {
