@@ -445,3 +445,4 @@ body.immersive #book.spread .page{box-shadow:none;border-radius:0}
   .w-tap .w-hl{box-shadow:0 0 0 4px #f5d34d}
   .w-dr{transform:none}
 }
+#drawer,#drBooks{overflow-anchor:none}
