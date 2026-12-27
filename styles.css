@@ -390,12 +390,14 @@ body.immersive #book.spread .page{box-shadow:none;border-radius:0}
 /* Turn the page: a finger swipes left, the next page slides in */
 .w-turn .w-pg.b{transform:translateX(100%)}
 .w-turn .w-pg.b .w-h{width:40%;background:var(--accent)}
-.w-turn .w-pg.a{animation:wTurnA 4s ease-in-out infinite}
-.w-turn .w-pg.b{animation:wTurnB 4s ease-in-out infinite}
+.w-turn .w-pg.a{animation:wTurnA 8s ease-in-out infinite}
+.w-turn .w-pg.b{animation:wTurnB 8s ease-in-out infinite}
 .w-turn .w-fin{top:70px;animation:wSwipe 4s ease-in-out infinite}
-@keyframes wTurnA{0%,30%{transform:none}50%,85%{transform:translateX(-100%)}86%,100%{transform:none}}
-@keyframes wTurnB{0%,30%{transform:translateX(100%)}50%,85%{transform:none}86%,100%{transform:translateX(100%)}}
-@keyframes wSwipe{0%,8%{left:62px;opacity:0}14%{left:62px;opacity:1}48%{left:4px;opacity:1}56%,100%{left:4px;opacity:0}}
+/* Two swipes a loop: A gives way to B, then B to A. A page that has left on the left
+   moves round to the right while out of sight, so nothing ever jumps across the screen. */
+@keyframes wTurnA{0%,10%{transform:none;opacity:1}24%{transform:translateX(-100%);opacity:1}24.5%{transform:translateX(-100%);opacity:0}25%{transform:translateX(100%);opacity:0}25.5%,60%{transform:translateX(100%);opacity:1}74%,100%{transform:none;opacity:1}}
+@keyframes wTurnB{0%,10%{transform:translateX(100%);opacity:1}24%,60%{transform:none;opacity:1}74%{transform:translateX(-100%);opacity:1}74.5%{transform:translateX(-100%);opacity:0}75%{transform:translateX(100%);opacity:0}75.5%,100%{transform:translateX(100%);opacity:1}}
+@keyframes wSwipe{0%{left:62px;opacity:0}6%{left:62px;opacity:1}46%{left:4px;opacity:1}56%,100%{left:4px;opacity:0}}
 /* Tap a verse: a tap, the verse turns yellow, the verse bar rises */
 .w-tap .w-hl{transition:none;animation:wHl 4s ease infinite}
 .w-tap .w-fin{left:40px;top:56px;animation:wTap 4s ease infinite}
