@@ -696,6 +696,7 @@ function openDrawer(books) {
   drOpen = null; drVerse = null;
   drT = (view ? view.C.b : S.pos.b) >= 39 ? 39 : 0;
   renderDrawer(); markTabs();
+  void drawer.offsetHeight; // let the freshly drawn rows start from below, so they rise in with the rest
   document.body.classList.add('drawer-open'); drawer.inert = false; $('menuBtn').setAttribute('aria-expanded', 'true');
   // From the reference at the top: straight to the books, the current one in view. From the menu button: the menu first.
   if (books) drawer.querySelector('.dr-book.here')?.scrollIntoView({ block: 'center' }); else drawer.scrollTop = 0;
@@ -784,7 +785,7 @@ drawer.querySelector('.dr-menu').onclick = e => {
   openSheet(g);
 };
 $('appScrim').onclick = () => closeDrawer();
-// Swipe the menu (or the pushed-aside page) to the left to close it.
+// Swipe the menu (or the tinted page) to the left to close it.
 {
   let sx = null;
   for (const el of [drawer, $('appScrim')]) {

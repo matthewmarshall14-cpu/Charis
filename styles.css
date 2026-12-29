@@ -41,18 +41,47 @@ body{margin:0;background:#1f262d;color:var(--ink);font:16px/1.5 var(--sans);over
 @media(min-width:700px){body{--dw:360px}}
 #app{position:fixed;inset:0;display:grid;grid-template-rows:auto 1fr auto;background:var(--desk);transform-origin:0 50%;
   transition:transform .45s cubic-bezier(.2,.8,.2,1),border-radius .45s,box-shadow .45s}
-#appScrim{display:none;position:absolute;inset:0;z-index:40;cursor:pointer}
-body.drawer-open #app{transform:translateX(var(--dw)) perspective(1500px) rotateY(-9deg) scale(.9);border-radius:22px;overflow:hidden;
-  box-shadow:-24px 0 60px rgba(0,0,0,.5)}
-body.drawer-open #appScrim{display:block}
+/* The menu slides in over the page: two sheets sweep ahead of it, the page stays and sinks under a deep tint,
+   then the menu's parts rise into place one after another. Closing runs the other way, quicker. */
+#appScrim{position:absolute;inset:0;z-index:40;cursor:pointer;pointer-events:none;opacity:0;background:rgba(10,20,34,.58);
+  transition:opacity .4s ease .05s}
+body.drawer-open #appScrim{pointer-events:auto;opacity:1;transition:opacity .6s ease}
+.dr-sheet{position:fixed;inset:0 auto 0 0;width:var(--dw);z-index:48;pointer-events:none;background:#6c7882;
+  transform:translateX(-101%);transition:transform .42s cubic-bezier(.55,0,.8,.2) .1s}
+.dr-sheet.s2{background:#4d5863;transition-delay:.05s}
+body.drawer-open .dr-sheet{transform:none;transition:transform .72s cubic-bezier(.16,1,.3,1)}
+body.drawer-open .dr-sheet.s2{transition-delay:.06s}
+body.dr-theme .dr-sheet{background:color-mix(in srgb,var(--ink) 16%,var(--chrome))}
+body.dr-theme .dr-sheet.s2{background:color-mix(in srgb,var(--ink) 8%,var(--chrome))}
 
 /* ---------- Slide-out menu ---------- */
 #drawer{--dr-a:var(--gold);--dr-title:#f1d48f;--dr-strong:#f7d585;--dr-on:#262e36;--dr-bg:linear-gradient(165deg,#3d4954,#2b343d 55%,#232a31);--dr-tab:#2c353e;
   --dr-book:rgba(232,189,94,.74);--dr-dim:rgba(232,189,94,.5);--dr-div:rgba(232,189,94,.22);--dr-line:rgba(255,255,255,.09);--dr-line2:rgba(255,255,255,.08);--dr-hover:rgba(255,255,255,.05);--dr-field:rgba(0,0,0,.22);--dr-chip:rgba(232,189,94,.13);
   position:fixed;inset:0 auto 0 0;width:var(--dw);overflow-y:auto;overscroll-behavior:contain;color:var(--dr-a);
   background:var(--dr-bg);padding:calc(var(--safe-t) + 16px) 0 calc(var(--safe-b) + 48px);
-  transform:translateX(-35%);opacity:0;transition:transform .45s cubic-bezier(.2,.8,.2,1),opacity .3s}
-body.drawer-open #drawer{transform:none;opacity:1}
+  z-index:50;transform:translateX(-101%);transition:transform .4s cubic-bezier(.55,0,.8,.2),visibility 0s .5s;visibility:hidden}
+body.drawer-open #drawer{transform:none;visibility:visible;transition:transform .72s cubic-bezier(.16,1,.3,1) .12s}
+/* the parts of the menu rise in, each a moment after the last */
+.dr-title,.dr-menu button,.dr-tabs,#drBooks>.dr-book{opacity:0;translate:0 22px;transition:opacity .2s,translate 0s .4s}
+body.drawer-open :is(.dr-title,.dr-menu button,.dr-tabs,#drBooks>.dr-book){opacity:1;translate:none;
+  transition:opacity .5s ease var(--d,0s),translate .7s cubic-bezier(.16,1,.3,1) var(--d,0s)}
+body.drawer-open .dr-title{--d:.3s}
+body.drawer-open .dr-menu button:nth-child(1){--d:.36s} body.drawer-open .dr-menu button:nth-child(2){--d:.39s} body.drawer-open .dr-menu button:nth-child(3){--d:.42s}
+body.drawer-open .dr-menu button:nth-child(4){--d:.45s} body.drawer-open .dr-menu button:nth-child(5){--d:.48s} body.drawer-open .dr-menu button:nth-child(6){--d:.51s}
+body.drawer-open .dr-tabs{--d:.54s}
+body.drawer-open #drBooks>.dr-book:nth-child(1){--d:0.57s}
+body.drawer-open #drBooks>.dr-book:nth-child(2){--d:0.60s}
+body.drawer-open #drBooks>.dr-book:nth-child(3){--d:0.63s}
+body.drawer-open #drBooks>.dr-book:nth-child(4){--d:0.66s}
+body.drawer-open #drBooks>.dr-book:nth-child(5){--d:0.69s}
+body.drawer-open #drBooks>.dr-book:nth-child(6){--d:0.72s}
+body.drawer-open #drBooks>.dr-book:nth-child(7){--d:0.75s}
+body.drawer-open #drBooks>.dr-book:nth-child(8){--d:0.78s}
+body.drawer-open #drBooks>.dr-book:nth-child(9){--d:0.81s}
+body.drawer-open #drBooks>.dr-book:nth-child(10){--d:0.84s}
+body.drawer-open #drBooks>.dr-book:nth-child(11){--d:0.87s}
+body.drawer-open #drBooks>.dr-book:nth-child(12){--d:0.90s}
+body.drawer-open #drBooks>.dr-book:nth-child(n+13){--d:.9s}
 #drawer button{color:inherit}
 #drawer button:focus-visible{outline:2px solid var(--dr-a);outline-offset:-2px}
 .dr-title{display:flex;align-items:center;gap:12px;padding:4px 22px 16px;font:600 22px/1 Literata,Georgia,serif;color:var(--dr-title)}
@@ -100,7 +129,7 @@ body.dr-theme #drawer{--dr-a:var(--accent);--dr-title:var(--ink);--dr-strong:var
   --dr-book:color-mix(in srgb,var(--ink) 82%,transparent);--dr-dim:var(--soft);--dr-div:var(--line);--dr-line:var(--line);--dr-line2:var(--line);
   --dr-hover:color-mix(in srgb,var(--ink) 6%,transparent);--dr-field:color-mix(in srgb,var(--ink) 5%,transparent);--dr-chip:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--ink)}
 body.dr-theme .dr-tabs{box-shadow:0 8px 14px -12px rgba(0,0,0,.25)}
-@media(prefers-reduced-motion:reduce){#app,#drawer{transition:none}}
+@media(prefers-reduced-motion:reduce){#app,#drawer,#appScrim,.dr-title,.dr-menu button,.dr-tabs,#drBooks>.dr-book{transition:none!important;translate:none}.dr-sheet{display:none}}
 button,select,input,textarea{font:inherit;color:inherit}
 button{cursor:pointer;background:none;border:0;border-radius:12px;min-height:44px;padding:0 12px}
 button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -208,7 +237,7 @@ body.immersive.bars-up #immBtn svg{transform:rotate(180deg)}
 #measure{position:absolute;left:-20000px;top:0;visibility:hidden;pointer-events:none}
 
 /* ---------- Verse actions ---------- */
-#verseBar{position:fixed;left:50%;bottom:calc(64px + var(--safe-b));transform:translateX(-50%);z-index:20;
+#verseBar{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;position:fixed;left:50%;bottom:calc(64px + var(--safe-b));transform:translateX(-50%);z-index:20;
   width:min(560px,calc(100% - 16px));background:var(--chrome);border:1px solid var(--line);border-radius:18px;
   box-shadow:0 12px 40px -10px rgba(0,0,0,.35);padding:10px 12px;display:grid;gap:8px;animation:rise .18s ease-out}
 @keyframes rise{from{transform:translate(-50%,12px);opacity:0}}
