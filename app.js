@@ -1259,23 +1259,46 @@ $('ogBack').onclick = () => { if (history.state?.ws) history.back(); else backTo
 $('vbMap').onclick = () => { const vs = selList(); clearSel(); openAtlas(vs); };
 $('vbOrig').onclick = () => { const C = view.C, v = selList()[0]; openOriginal(C.b, C.c, v); };
 
-/* ================= Atlas: Charis's own map of the places in the Bible =================
-   Places: OpenBible.info Bible Geocoding Data (CC BY 4.0). Coasts and rivers: Natural Earth.
-   Drawn on a canvas in an equirectangular projection (x = lon·K, y = −lat), so it works offline. */
-const AT = { data: null, map: null, loading: null, byChap: null, byVerse: null, focus: [], sel: -1, all: false, q: '',
-  ref: null, cx: 35.3 * 0.85, cy: -31.8, s: 60, w: 0, h: 0, paths: null, col: null, dirty: false };
-const K = 0.85, KIND = { town: 'Town', region: 'Region', mount: 'Mountain', water: 'Water', island: 'Island', site: 'Place' };
-const SURE = ['Location uncertain', 'Location possible', 'Location likely'];
+/* ================= Atlas: a 3D map of the places, journeys and eras of the Bible =================
+   Places: OpenBible.info Bible Geocoding Data (CC BY 4.0). Elevation: Mapzen Terrain Tiles. Water: Natural Earth.
+   The terrain is drawn with WebGL2 from two height maps (the whole region, and the Holy Land in detail);
+   names, routes and markers are drawn on a 2D canvas laid over it. World units: x = (lon − 35.3)·K, z = 31.8 − lat,
+   y = metres · EX / 111 km. Everything is drawn only when something changes. */
+const AT = { data: null, ter: null, loading: null, byChap: null, byVerse: null, focus: [], sel: -1, all: false, q: '', tab: 'places',
+  journey: null, era: null, ref: null, cam: { x: 0, z: 0, d: 4, pitch: 0.96, bear: 0 }, w: 0, h: 0, gl: null, col: null, dirty: false, hits: [] };
+const K = 0.85, LON0 = 35.3, LAT0 = 31.8, EX = 7, FOV = 0.7;
+const SURE = ['Agreed by scholars', 'Probable', 'Debated', 'Uncertain'];
+const TONES = ['#d65a4f', '#e3a034', '#6faa4c', '#4a95cf', '#9468c2', '#cf6f9f', '#36a89c', '#bd7f4f', '#8aa53a', '#6577d2', '#c7aa2c', '#7d8a93'];
+const wx = lon => (lon - LON0) * K, wz = lat => LAT0 - lat, wlon = x => x / K + LON0, wlat = z => LAT0 - z;
+
+/* ---- data: places, journeys, eras, and the terrain images */
+async function pixels(url) {
+  const r = await fetch(url); if (!r.ok) throw new Error(r.status);
+  const bm = await createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+  const c = document.createElement('canvas'); c.width = bm.width; c.height = bm.height;
+  const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(bm, 0, 0);
+  return x.getImageData(0, 0, bm.width, bm.height).data;
+}
+async function layer(meta, url) {
+  const px = await pixels(url), [w, h] = meta.size, n = w * h, hgt = new Int16Array(n), wat = new Uint8Array(n);
+  for (let i = 0; i < n; i++) { hgt[i] = px[i * 4] * 256 + px[i * 4 + 1] - 500; wat[i] = px[i * 4 + 2]; }
+  return { b: meta.bounds, w, h, hgt, wat };
+}
 function atlasData() {
-  return AT.loading ||= Promise.all(['data/atlas.json', 'data/atlas-map.json'].map(u => fetch(u).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })))
-    .then(([d, m]) => {
-      AT.data = d.places; AT.map = m; AT.byChap = new Map(); AT.byVerse = new Map();
-      d.places.forEach((p, i) => p[5].forEach(n => {
-        const ck = Math.floor(n / 1000), a = AT.byChap.get(ck) || AT.byChap.set(ck, []).get(ck);
-        if (a[a.length - 1] !== i) a.push(i);
-        (AT.byVerse.get(n) || AT.byVerse.set(n, []).get(n)).push(i);
-      }));
-    }).catch(e => { AT.loading = null; throw e; });
+  return AT.loading ||= (async () => {
+    const [d, tm] = await Promise.all(['data/atlas.json', 'data/terrain.json'].map(u => fetch(u).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })));
+    AT.data = d.places; AT.journeys = d.journeys; AT.eras = d.eras; AT.byChap = new Map(); AT.byVerse = new Map();
+    d.places.forEach((p, i) => p[5].forEach(n => {
+      const ck = Math.floor(n / 1000), a = AT.byChap.get(ck) || AT.byChap.set(ck, []).get(ck);
+      if (a[a.length - 1] !== i) a.push(i);
+      (AT.byVerse.get(n) || AT.byVerse.set(n, []).get(n)).push(i);
+    }));
+    AT.terMeta = tm;
+  })().catch(e => { AT.loading = null; throw e; });
+}
+function terrainData() {
+  return AT.terLoading ||= Promise.all([layer(AT.terMeta.world, 'data/terrain-world.webp'), layer(AT.terMeta.levant, 'data/terrain-levant.webp'),
+    pixels('data/terrain-dry.webp')]).then(([world, levant, dry]) => { AT.ter = { world, levant, dry }; }).catch(e => { AT.terLoading = null; throw e; });
 }
 const vKey = (b, c, v) => b * 1000000 + c * 1000 + v;
 function placesFor(b, c, vs) {
@@ -1284,238 +1307,478 @@ function placesFor(b, c, vs) {
   const first = i => AT.data[i][5].find(n => Math.floor(n / 1000) === b * 1000 + c) || 0;
   return list.sort((x, y) => first(x) - first(y) || AT.data[y][5].length - AT.data[x][5].length);
 }
-// Open the Atlas at the chapter being read, or at the places in some selected verses.
+const inChapters = (chs, b, c) => chs.some(([bb, c1, c2]) => bb === b && c >= c1 && c <= c2);
+
+/* ---- height lookups on the CPU, for placing names on the ground */
+function sampleH(L, lon, lat) {
+  const [W, S, E, N] = L.b, fx = (lon - W) / (E - W) * L.w - .5, fy = (N - lat) / (N - S) * L.h - .5;
+  if (fx < 0 || fy < 0 || fx > L.w - 1 || fy > L.h - 1) return null;
+  const x = fx | 0, y = fy | 0, ax = fx - x, ay = fy - y, i = y * L.w + x, H = L.hgt;
+  return (H[i] * (1 - ax) + H[i + 1] * ax) * (1 - ay) + (H[i + L.w] * (1 - ax) + H[i + L.w + 1] * ax) * ay;
+}
+function groundM(lon, lat) {
+  if (!AT.ter) return 0;
+  const h = sampleH(AT.ter.levant, lon, lat) ?? sampleH(AT.ter.world, lon, lat) ?? 0;
+  return Math.max(h, -450);
+}
+// relief is exaggerated more when zoomed out, so mountains still read; less up close, so they stay true
+const exag = () => Math.min(EX, 2.2 + 1.5 * AT.cam.d);
+const groundY = (lon, lat) => groundM(lon, lat) * exag() / 111000;
+
+/* ---- matrices */
+const M4 = {
+  mul(a, b) { const o = new Float32Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + j] * b[i * 4 + k]; o[i * 4 + j] = s; } return o; },
+  persp(f, asp, n, fa) { const t = 1 / Math.tan(f / 2), o = new Float32Array(16); o[0] = t / asp; o[5] = t; o[10] = (fa + n) / (n - fa); o[11] = -1; o[14] = 2 * fa * n / (n - fa); return o; },
+  look(e, c, u) {
+    const z = norm([e[0] - c[0], e[1] - c[1], e[2] - c[2]]), x = norm(cross(u, z)), y = cross(z, x);
+    return new Float32Array([x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, e), -dot(y, e), -dot(z, e), 1]);
+  },
+};
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const norm = a => { const l = Math.hypot(...a) || 1; return a.map(v => v / l); };
+function camera() {
+  const c = AT.cam, cp = Math.cos(c.pitch), sp = Math.sin(c.pitch), sb = Math.sin(c.bear), cb = Math.cos(c.bear);
+  const ty = groundY(wlon(c.x), wlat(c.z)), eye = [c.x - sb * cp * c.d, ty + sp * c.d, c.z + cb * cp * c.d];
+  const view = M4.look(eye, [c.x, ty, c.z], [0, 1, 0]), proj = M4.persp(FOV, AT.w / AT.h, c.d * 0.02, c.d * 14);
+  return AT.m = { mvp: M4.mul(proj, view), eye, cp, sp, sb, cb };
+}
+function project(lon, lat, lift = 0) {
+  const m = AT.m.mvp, x = wx(lon), z = wz(lat), y = groundY(lon, lat) + lift * AT.cam.d;
+  const cx = m[0] * x + m[4] * y + m[8] * z + m[12], cy = m[1] * x + m[5] * y + m[9] * z + m[13], cw = m[3] * x + m[7] * y + m[11] * z + m[15];
+  if (cw <= 0.0001) return null;
+  return [(cx / cw + 1) / 2 * AT.w, (1 - cy / cw) / 2 * AT.h, cw];
+}
+
+/* ---- WebGL */
+const VS = `#version 300 es
+precision highp float;
+in vec2 a; uniform vec3 patchp; uniform mat4 mvp; uniform sampler2D hW, hL; uniform vec4 bW, bL; uniform float ex;
+out vec2 vLL; out float vEdge; out vec3 vPos;
+vec2 uvOf(vec2 ll, vec4 b) { return vec2((ll.x - b.x) / (b.z - b.x), (b.w - ll.y) / (b.w - b.y)); }
+float edgeW(vec2 u) { return smoothstep(0.0, 0.04, min(min(u.x, u.y), min(1.0 - u.x, 1.0 - u.y))); }
+void main() {
+  vec2 p = patchp.xy + a * patchp.z, ll = vec2(p.x / ${K.toFixed(2)} + ${LON0.toFixed(2)}, ${LAT0.toFixed(2)} - p.y);
+  vec2 uw = uvOf(ll, bW), ul = uvOf(ll, bL);
+  float h = texture(hW, uw).r, wl = edgeW(ul);
+  if (wl > 0.0) h = mix(h, texture(hL, ul).r, wl);
+  vPos = vec3(p.x, max(h, -450.0) * ex / 111000.0, p.y); vLL = ll; vEdge = min(min(a.x, a.y), min(1.0 - a.x, 1.0 - a.y));
+  gl_Position = mvp * vec4(vPos, 1.0);
+}`;
+const FS = `#version 300 es
+precision highp float;
+in vec2 vLL; in float vEdge; in vec3 vPos;
+uniform sampler2D hW, hL, wW, wL, dry, oW, oL; uniform vec4 bW, bL; uniform vec2 stW, stL; uniform float ex, dark, fogD, ovOn;
+uniform vec3 sea, sky, eye;
+out vec4 o;
+vec2 uvOf(vec2 ll, vec4 b) { return vec2((ll.x - b.x) / (b.z - b.x), (b.w - ll.y) / (b.w - b.y)); }
+float edgeW(vec2 u) { return smoothstep(0.0, 0.04, min(min(u.x, u.y), min(1.0 - u.x, 1.0 - u.y))); }
+vec3 ramp(float h, float d) {
+  vec3 g0 = vec3(.62,.70,.53), g1 = vec3(.72,.78,.58), g2 = vec3(.80,.81,.62), g3 = vec3(.83,.77,.60), g4 = vec3(.75,.65,.52), g5 = vec3(.66,.58,.50), g6 = vec3(.84,.82,.79), g7 = vec3(.96,.96,.95);
+  vec3 d1 = vec3(.89,.82,.66), d2 = vec3(.87,.78,.60), d3 = vec3(.82,.70,.53);
+  vec3 c = h < 0.0 ? mix(g0, g1, clamp((h + 450.0) / 450.0, 0.0, 1.0)) : h < 300.0 ? mix(g1, g2, h / 300.0) : h < 900.0 ? mix(g2, g3, (h - 300.0) / 600.0)
+    : h < 1700.0 ? mix(g3, g4, (h - 900.0) / 800.0) : h < 2700.0 ? mix(g4, g5, (h - 1700.0) / 1000.0) : h < 3800.0 ? mix(g5, g6, (h - 2700.0) / 1100.0) : mix(g6, g7, clamp((h - 3800.0) / 900.0, 0.0, 1.0));
+  vec3 dc = h < 400.0 ? mix(d1, d2, clamp(h / 400.0, 0.0, 1.0)) : h < 1500.0 ? mix(d2, d3, (h - 400.0) / 1100.0) : c;
+  return mix(c, dc, d * smoothstep(3200.0, 1800.0, h));
+}
+float H(vec2 ll, float wl) { float h = texture(hW, uvOf(ll, bW)).r; if (wl > 0.0) h = mix(h, texture(hL, uvOf(ll, bL)).r, wl); return h; }
+void main() {
+  vec2 uw = uvOf(vLL, bW), ul = uvOf(vLL, bL);
+  if (uw.x < 0.0 || uw.y < 0.0 || uw.x > 1.0 || uw.y > 1.0) { o = vec4(mix(sky, sea, smoothstep(0.0, 0.08, vEdge)), 1.0); return; }
+  float wl = edgeW(ul);
+  vec2 st = mix(stW, stL, step(0.5, wl));
+  float h = H(vLL, wl), hx = H(vLL + vec2(st.x, 0.0), wl) - H(vLL - vec2(st.x, 0.0), wl), hz = H(vLL - vec2(0.0, st.y), wl) - H(vLL + vec2(0.0, st.y), wl);
+  float k = ex * 1.8 / 111000.0;
+  vec3 n = normalize(vec3(-hx * k / (2.0 * st.x * ${K.toFixed(2)}), 1.0, -hz * k / (2.0 * st.y)));
+  float lit = max(dot(n, normalize(vec3(-0.9, 1.25, -0.8))), 0.0);
+  float w = texture(wW, uw).r; if (wl > 0.0) w = mix(w, texture(wL, ul).r, wl);
+  vec3 c = ramp(h, texture(dry, uw).r) * (0.52 + 0.62 * lit);
+  c = mix(c, c * vec3(.42, .44, .48), dark);
+  c = mix(c, sea * (0.92 + 0.08 * lit), smoothstep(0.32, 0.62, w));
+  if (ovOn > 0.5) { vec4 ov = texture(oW, uw); if (wl > 0.0) ov = mix(ov, texture(oL, ul), wl); c = mix(c, ov.rgb, ov.a); }
+  float f = smoothstep(fogD * 0.55, fogD, distance(vPos, eye));
+  o = vec4(mix(c, sky, max(f, 1.0 - smoothstep(0.0, 0.08, vEdge))), 1.0);
+}`;
+function glInit() {
+  const cv = $('atlasGL'), gl = cv.getContext('webgl2', { antialias: true, alpha: false, preserveDrawingBuffer: false });
+  if (!gl) return null;
+  const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
+  const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr);
+  if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
+  const N = 200, v = new Float32Array((N + 1) * (N + 1) * 2), ix = new Uint32Array(N * N * 6);
+  for (let j = 0, k = 0; j <= N; j++) for (let i = 0; i <= N; i++) { v[k++] = i / N; v[k++] = j / N; }
+  for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = j * (N + 1) + i; ix.set([a, a + N + 1, a + 1, a + 1, a + N + 1, a + N + 2], k); k += 6; }
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(pr, 'a'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ix, gl.STATIC_DRAW);
+  const tex = (unit, w, h, fmt, ifmt, type, data) => {
+    const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, ifmt, w, h, 0, fmt, type, data);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return t;
+  };
+  const T = AT.ter, f32 = L => Float32Array.from(L.hgt);
+  tex(0, T.world.w, T.world.h, gl.RED, gl.R16F, gl.FLOAT, f32(T.world));
+  tex(1, T.levant.w, T.levant.h, gl.RED, gl.R16F, gl.FLOAT, f32(T.levant));
+  tex(2, T.world.w, T.world.h, gl.RED, gl.R8, gl.UNSIGNED_BYTE, T.world.wat);
+  tex(3, T.levant.w, T.levant.h, gl.RED, gl.R8, gl.UNSIGNED_BYTE, T.levant.wat);
+  const dry = new Uint8Array(T.dry.length / 4); for (let i = 0; i < dry.length; i++) dry[i] = T.dry[i * 4];
+  tex(4, 1024, 512, gl.RED, gl.R8, gl.UNSIGNED_BYTE, dry);
+  const ovW = tex(5, 1, 1, gl.RGBA, gl.RGBA8, gl.UNSIGNED_BYTE, new Uint8Array(4)), ovL = tex(6, 1, 1, gl.RGBA, gl.RGBA8, gl.UNSIGNED_BYTE, new Uint8Array(4));
+  gl.useProgram(pr);
+  const U = {}; for (const n of ['patchp', 'mvp', 'hW', 'hL', 'wW', 'wL', 'dry', 'oW', 'oL', 'bW', 'bL', 'stW', 'stL', 'ex', 'dark', 'fogD', 'ovOn', 'sea', 'sky', 'eye']) U[n] = gl.getUniformLocation(pr, n);
+  ['hW', 'hL', 'wW', 'wL', 'dry', 'oW', 'oL'].forEach((n, i) => gl.uniform1i(U[n], i));
+  gl.uniform4fv(U.bW, T.world.b); gl.uniform4fv(U.bL, T.levant.b);
+  const st = L => [(L.b[2] - L.b[0]) / L.w, (L.b[3] - L.b[1]) / L.h];
+  gl.uniform2fv(U.stW, st(T.world)); gl.uniform2fv(U.stL, st(T.levant)); gl.uniform1f(U.ex, EX);
+  gl.enable(gl.DEPTH_TEST);
+  return { gl, U, count: ix.length, ovW, ovL };
+}
+// The era's regions, painted into two textures laid over the terrain (the whole region, and the Holy Land finer).
+function eraTextures() {
+  const G = AT.gl; if (!G) return;
+  const { gl } = G, era = AT.eras.find(e => e.id === AT.era);
+  for (const [L, t, unit, scale] of [[AT.ter.world, G.ovW, 5, 1], [AT.ter.levant, G.ovL, 6, 0.6]]) {
+    const w = Math.round(L.w * scale), h = Math.round(L.h * scale), [W, S, E, N] = L.b;
+    const cv = document.createElement('canvas'); cv.width = era ? w : 1; cv.height = era ? h : 1;
+    if (era) {
+      const x = cv.getContext('2d'), sx = w / (E - W), sy = h / (N - S);
+      x.lineJoin = 'round';
+      for (const r of era.regions) {
+        const p = new Path2D();
+        for (const poly of r.rings) for (const ring of poly) for (let i = 0; i < ring.length; i += 2) p[i ? 'lineTo' : 'moveTo']((ring[i] / 100 - W) * sx, (N - ring[i + 1] / 100) * sy);
+        x.globalAlpha = 0.42; x.fillStyle = TONES[r.tone]; x.fill(p, 'evenodd');
+        x.globalAlpha = 0.95; x.strokeStyle = TONES[r.tone]; x.lineWidth = L === AT.ter.levant ? 2.2 : 1.6; x.stroke(p);
+      }
+    }
+    gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, cv);
+  }
+}
+
+/* ---- opening */
 async function openAtlas(vs) {
   const C = view ? view.C : S.pos;
   AT.ref = { b: C.b, c: C.c, vs: vs || null }; AT.sel = -1; AT.q = '';
   openSheet('atlas');
   $('atlasTitle').textContent = vs ? refLabel(C.b, C.c, vs) : `${BOOKS[C.b].name} ${C.c}`;
   $('atlasPanel').innerHTML = '<p class="at-note">Opening the Atlas…</p>';
+  $('atlasMsg').hidden = false; $('atlasMsg').textContent = 'Drawing the land…';
   try { await atlasData(); } catch { $('atlasPanel').innerHTML = '<p class="at-note">The Atlas could not be opened. Try again once you are online.</p>'; return; }
   if ($('atlas').hidden) return;
   AT.focus = placesFor(C.b, C.c, vs);
-  atlasPanel(); atlasSize(); atlasFit(true); // the panel first: its height sets the map's
+  atlasPanel();
+  try {
+    await terrainData();
+    if (!AT.gl) { AT.gl = glInit(); if (AT.gl) eraTextures(); }
+    $('atlasMsg').hidden = !!AT.gl;
+    if (!AT.gl) $('atlasMsg').textContent = 'This device cannot draw the 3D map.';
+  } catch (e) { console.error(e); $('atlasMsg').textContent = 'The map could not be drawn. Try again once you are online.'; }
+  atlasSize(); atlasFit(true);
 }
-function loadAtlas() { if (!AT.ref) openAtlas(); }
-/* ---- view */
-const P = i => [AT.data[i][1] * K, -AT.data[i][2]];
 function atlasSize() {
-  const cv = $('atlasCv'), r = cv.parentElement.getBoundingClientRect(), d = devicePixelRatio || 1;
+  const r = $('atlasCv').parentElement.getBoundingClientRect(), d = Math.min(devicePixelRatio || 1, 2);
   if (!r.width) return;
-  AT.w = r.width; AT.h = r.height; cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d);
+  AT.w = r.width; AT.h = r.height; AT.dpr = d;
+  for (const cv of [$('atlasCv'), $('atlasGL')]) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
   atlasColours(); atlasDraw(true);
 }
-function sMin() { const [W, Sb, E, N] = AT.map.bounds; return Math.max(AT.w / ((E - W) * K), AT.h / (N - Sb)); }
-function clampView() {
-  const [W, Sb, E, N] = AT.map.bounds;
-  AT.s = Math.min(4000, Math.max(sMin(), AT.s));
-  const hw = AT.w / 2 / AT.s, hh = AT.h / 2 / AT.s;
-  AT.cx = Math.min(E * K - hw, Math.max(W * K + hw, AT.cx)); AT.cy = Math.min(-Sb - hh, Math.max(-N + hh, AT.cy));
+function atlasColours() {
+  const probe = document.createElement('i'); $('atlas').appendChild(probe);
+  const get = v => { probe.style.color = `var(${v})`; return (getComputedStyle(probe).color.match(/[\d.]+/g) || [0, 0, 0]).slice(0, 3).map(Number); };
+  const page = get('--page'), accent = get('--accent'), ink = get('--ink'), soft = get('--soft');
+  probe.remove();
+  const dark = page[0] + page[1] + page[2] < 300, rgb = a => `rgb(${a.map(Math.round).join(',')})`;
+  AT.col = { dark, ink: rgb(ink), soft: rgb(soft), accent: rgb(accent), halo: dark ? 'rgba(20,20,22,.85)' : 'rgba(255,255,255,.9)',
+    sea: dark ? [.13, .19, .27] : [.64, .77, .87], sky: dark ? [.07, .08, .09] : [.90, .92, .93], dim: dark ? 'rgba(220,215,205,.55)' : 'rgba(60,55,50,.55)' };
 }
+
+/* ---- the camera: fit, fly, keep in bounds */
+function clampCam() {
+  const c = AT.cam;
+  c.d = Math.min(60, Math.max(0.05, c.d)); c.pitch = Math.min(1.5, Math.max(0.6, c.pitch));
+  c.x = Math.min(wx(70), Math.max(wx(-11), c.x)); c.z = Math.min(wz(9), Math.max(wz(47), c.z));
+}
+function fitTo(lls, now) {
+  const c = AT.cam;
+  if (!lls.length) return flyTo({ x: wx(35.4), z: wz(31.7), d: 3.6 }, now);
+  const xs = lls.map(p => wx(p[0])), zs = lls.map(p => wz(p[1]));
+  const sx = Math.max(...xs) - Math.min(...xs), sz = Math.max(...zs) - Math.min(...zs), t = Math.tan(FOV / 2), asp = (AT.w || 1) / (AT.h || 1);
+  const d = Math.max(sx / (2 * t * asp), sz * Math.sin(c.pitch) / (2 * t)) * 1.5 + 0.25;
+  flyTo({ x: (Math.max(...xs) + Math.min(...xs)) / 2, z: (Math.max(...zs) + Math.min(...zs)) / 2 + sz * 0.08, d: Math.max(d, lls.length === 1 ? 1.1 : 0.5) }, now);
+}
+const ll = i => [AT.data[i][1], AT.data[i][2]];
 function atlasFit(now) {
-  const pts = (AT.sel >= 0 ? [AT.sel] : AT.focus).map(P);
-  let to;
-  if (!pts.length) to = { cx: 35.4 * K, cy: -31.6, s: Math.min(AT.w, AT.h) / 4.2 }; // the Holy Land
-  else {
-    // room for labels on the left and right, the zoom buttons on the right
-    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), padX = 84, padY = 40;
-    const dx = Math.max(...xs) - Math.min(...xs), dy = Math.max(...ys) - Math.min(...ys);
-    const s = Math.min((AT.w - padX * 2) / Math.max(dx, .01), (AT.h - padY * 2) / Math.max(dy, .01));
-    to = { cx: (Math.max(...xs) + Math.min(...xs)) / 2, cy: (Math.max(...ys) + Math.min(...ys)) / 2, s: Math.min(s, pts.length === 1 ? Math.max(AT.s, 160) : 420) };
-  }
-  flyTo(to, now);
+  if (AT.sel >= 0) return fitTo([ll(AT.sel)], now);
+  const j = AT.journey && AT.journeys.find(x => x.id === AT.journey);
+  if (j && AT.tab === 'journeys') return fitTo(routePoints(j), now);
+  const e = AT.era && AT.eras.find(x => x.id === AT.era);
+  if (e && AT.tab === 'eras' && e.fit) return fitTo([e.fit.slice(0, 2), e.fit.slice(2)], now);
+  if (e && AT.tab === 'eras') return fitTo(e.regions.flatMap(r => r.rings.flatMap(p => { const a = p[0], o = []; for (let i = 0; i < a.length; i += 2) o.push([a[i] / 100, a[i + 1] / 100]); return o; })), now);
+  fitTo(AT.focus.map(ll), now);
 }
 let flyRaf = 0;
 function flyTo(to, now) {
   cancelAnimationFrame(flyRaf);
-  if (now || reduced.matches) { Object.assign(AT, to); clampView(); return atlasDraw(true); }
-  const from = { cx: AT.cx, cy: AT.cy, s: AT.s }, t0 = performance.now();
+  const c = AT.cam;
+  if (now || reduced.matches) { Object.assign(c, to); clampCam(); return atlasDraw(true); }
+  const from = { ...c }, t0 = performance.now();
   const step = t => {
-    const k = Math.min(1, (t - t0) / 420), e = 1 - Math.pow(1 - k, 3);
-    AT.s = Math.exp(Math.log(from.s) + (Math.log(to.s) - Math.log(from.s)) * e);
-    AT.cx = from.cx + (to.cx - from.cx) * e; AT.cy = from.cy + (to.cy - from.cy) * e; clampView(); atlasDraw(true);
+    const k = Math.min(1, (t - t0) / 650), e = k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+    for (const key of Object.keys(to)) c[key] = key === 'd' ? Math.exp(Math.log(from.d) + (Math.log(to.d) - Math.log(from.d)) * e) : from[key] + (to[key] - from[key]) * e;
+    clampCam(); atlasDraw(true);
     if (k < 1) flyRaf = requestAnimationFrame(step);
   };
   flyRaf = requestAnimationFrame(step);
 }
+
 /* ---- drawing */
-function atlasColours() {
-  // theme colours resolved to rgb, and mixed here: a canvas may not take color-mix()
-  const probe = document.createElement('i'), el = $('atlas');
-  el.appendChild(probe);
-  const get = v => { probe.style.color = `var(${v})`; return (getComputedStyle(probe).color.match(/[\d.]+/g) || [0, 0, 0]).slice(0, 3).map(Number); };
-  const page = get('--page'), accent = get('--accent'), ink = get('--ink'), soft = get('--soft');
-  probe.remove();
-  const rgb = a => `rgb(${a.map(Math.round).join(',')})`, mix = (a, b, k) => rgb(a.map((v, i) => v * k + b[i] * (1 - k)));
-  AT.col = { land: rgb(page), sea: mix(accent, page, .17), coast: mix(accent, page, .38), river: mix(accent, page, .5),
-    ink: rgb(ink), soft: rgb(soft), accent: rgb(accent), halo: rgb(page), dim: mix(soft, page, .55) };
-}
-function atlasPaths() {
-  const ring = (p, a, close) => { for (let i = 0; i < a.length; i += 2) p[i ? 'lineTo' : 'moveTo'](a[i] / 100 * K, -a[i + 1] / 100); if (close) p.closePath(); };
-  const land = new Path2D(), lakes = new Path2D(), rivers = new Path2D(), coast = new Path2D();
-  AT.map.land.forEach(a => ring(land, a, true)); AT.map.lakes.forEach(a => ring(lakes, a, true));
-  AT.map.rivers.forEach(a => ring(rivers, a, false)); AT.map.coast.forEach(a => ring(coast, a, false));
-  return AT.paths = { land, lakes, rivers, coast };
-}
 function atlasDraw(now) {
   if (!now) { if (!AT.dirty) { AT.dirty = true; requestAnimationFrame(() => { AT.dirty = false; atlasDraw(true); }); } return; }
-  if (!AT.map || !AT.w) return;
-  const cv = $('atlasCv'), x = cv.getContext('2d'), d = devicePixelRatio || 1, c = AT.col, s = AT.s, paths = AT.paths || atlasPaths();
-  x.setTransform(d, 0, 0, d, 0, 0); x.fillStyle = c.sea; x.fillRect(0, 0, AT.w, AT.h);
-  x.setTransform(d * s, 0, 0, d * s, d * (AT.w / 2 - AT.cx * s), d * (AT.h / 2 - AT.cy * s));
-  x.lineJoin = x.lineCap = 'round';
-  x.fillStyle = x.strokeStyle = c.land; x.lineWidth = 1 / s; x.fill(paths.land, 'evenodd'); x.stroke(paths.land); // the stroke closes seams
-  x.fillStyle = c.sea; x.fill(paths.lakes);
-  x.strokeStyle = c.river; x.lineWidth = 1.4 / s; x.stroke(paths.rivers);
-  x.strokeStyle = c.coast; x.lineWidth = 1.1 / s; x.stroke(paths.coast);
-  x.setTransform(d, 0, 0, d, 0, 0);
-  const scr = i => { const p = P(i); return [(p[0] - AT.cx) * s + AT.w / 2, (p[1] - AT.cy) * s + AT.h / 2]; };
-  const inView = ([px, py]) => px > -60 && px < AT.w + 60 && py > -30 && py < AT.h + 30;
-  const focus = new Set(AT.focus); if (AT.sel >= 0) focus.add(AT.sel);
-  const boxes = [], hit = (b) => boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
+  if (!AT.data || !AT.w) return;
+  const m = camera(), c = AT.cam;
+  if (AT.gl) {
+    const { gl, U, count } = AT.gl, col = AT.col;
+    gl.viewport(0, 0, $('atlasGL').width, $('atlasGL').height);
+    gl.clearColor(...col.sky, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const size = c.d * (2.2 + 6 * m.cp * m.cp), ahead = c.d * m.cp * 1.1;
+    const px = c.x + m.sb * ahead - size / 2, pz = c.z - m.cb * ahead - size / 2;
+    gl.uniform3f(U.patchp, px, pz, size); gl.uniformMatrix4fv(U.mvp, false, m.mvp);
+    gl.uniform1f(U.dark, col.dark ? 1 : 0); gl.uniform1f(U.fogD, c.d * (1.6 + 4 * m.cp)); gl.uniform1f(U.ovOn, AT.era ? 1 : 0);
+    gl.uniform1f(U.ex, exag()); gl.uniform3fv(U.sea, col.sea); gl.uniform3fv(U.sky, col.sky); gl.uniform3fv(U.eye, m.eye);
+    gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);
+  }
+  drawMarks();
+}
+function routePoints(j) { return j.stops.map(s => s.length === 2 && Number.isInteger(s[0]) && s[1] > 1000 ? ll(s[0]) : s); }
+function drawMarks() {
+  const cv = $('atlasCv'), x = cv.getContext('2d'), c = AT.col, d = AT.dpr;
+  x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, AT.w, AT.h);
+  const boxes = [], hit = b => boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
   const font = (w, sz) => `${w} ${sz}px Figtree, system-ui, sans-serif`;
+  const inView = q => q && q[0] > -40 && q[0] < AT.w + 40 && q[1] > -20 && q[1] < AT.h + 20;
   AT.hits = [];
-  // which places show: the focus always; the rest of the map when "All places" is on, or as context once zoomed in
-  const others = AT.all || s > 150 ? AT.data.map((p, i) => i).filter(i => !focus.has(i)) : [];
-  const order = [AT.sel, ...AT.focus.filter(i => i !== AT.sel)].filter(i => i >= 0);
-  const label = (i, px, py, on) => {
-    const p = AT.data[i], region = p[3] === 'region', txt = region ? p[0].toUpperCase() : p[0];
-    const sz = on ? 14 : region ? 11 : 12;
-    x.font = region ? font(on ? 700 : 600, sz) : font(on ? 700 : 500, sz); x.letterSpacing = region ? '1.5px' : '0px';
-    const w = x.measureText(txt).width, h = sz + 2;
-    const tries = region ? [[px - w / 2, py - h / 2]] : [[px + 8, py - h / 2], [px - 8 - w, py - h / 2], [px - w / 2, py - 7 - h], [px - w / 2, py + 7]];
+  const text = (txt, lx, ly, fill, sz, wgt, caps) => {
+    x.font = font(wgt, sz); x.letterSpacing = caps ? '1.5px' : '0px'; x.textBaseline = 'top';
+    x.lineWidth = 3.5; x.strokeStyle = c.halo; x.lineJoin = 'round'; x.strokeText(txt, lx, ly); x.fillStyle = fill; x.fillText(txt, lx, ly);
+  };
+  const label = (i, q, on, gap = 9) => {
+    const p = AT.data[i], region = p[3] === 'region', txt = region ? p[0].toUpperCase() : p[0], sz = on ? 14 : region ? 11 : 12;
+    x.font = font(on ? 700 : region ? 600 : 500, sz); x.letterSpacing = region ? '1.5px' : '0px';
+    const w = x.measureText(txt).width, h = sz + 2, [px, py] = q;
+    const tries = region ? [[px - w / 2, py - h / 2]] : [[px + gap, py - h / 2], [px - gap - w, py - h / 2], [px - w / 2, py - gap - h], [px - w / 2, py + gap]];
     for (const [lx, ly] of tries) {
-      const b = [lx - 2, ly - 1, lx + w + 2, ly + h + 1];
-      if (hit(b)) continue;
+      const b = [lx - 2, ly - 1, lx + w + 2, ly + h + 1]; if (hit(b)) continue;
       boxes.push(b);
-      x.lineWidth = 3.5; x.strokeStyle = c.halo; x.lineJoin = 'round'; x.textBaseline = 'top';
-      x.strokeText(txt, lx, ly + 1);
-      x.fillStyle = on ? (i === AT.sel || region || p[3] === 'water' ? c.accent : c.ink) : c.soft;
-      x.fillText(txt, lx, ly + 1);
-      AT.hits.push([i, b]);
-      return true;
+      text(txt, lx, ly, on ? (i === AT.sel || region || p[3] === 'water' ? c.accent : c.ink) : c.dim, sz, on ? 700 : region ? 600 : 500, region);
+      AT.hits.push([i, b]); return true;
     }
     return false;
   };
-  const dot = (i, px, py, on) => {
-    const p = AT.data[i], r = on ? (i === AT.sel ? 7 : 5.5) : 2.6;
-    if (p[3] === 'region') return;
+  const dot = (i, q, on) => {
+    const p = AT.data[i]; if (p[3] === 'region') return;
+    const r = on ? (i === AT.sel ? 7 : 5.5) : 2.6, [px, py] = q;
     x.beginPath(); x.arc(px, py, r, 0, Math.PI * 2);
     if (on) {
       x.lineWidth = 2.5; x.strokeStyle = c.halo; x.stroke();
-      if (p[4] === 2) { x.fillStyle = c.accent; x.fill(); }
-      else { x.fillStyle = c.halo; x.fill(); x.lineWidth = 2; x.strokeStyle = c.accent; x.stroke(); }
+      if (p[4] === 2) { x.fillStyle = c.accent; x.fill(); } else { x.fillStyle = c.halo; x.fill(); x.lineWidth = 2; x.strokeStyle = c.accent; x.stroke(); }
       if (i === AT.sel) { x.beginPath(); x.arc(px, py, r + 5, 0, Math.PI * 2); x.lineWidth = 2; x.strokeStyle = c.accent; x.stroke(); }
     } else { x.fillStyle = c.dim; x.fill(); }
-    boxes.push([px - r, py - r, px + r, py + r]);
-    AT.hits.push([i, [px - 12, py - 12, px + 12, py + 12]]);
+    boxes.push([px - r, py - r, px + r, py + r]); AT.hits.push([i, [px - 13, py - 13, px + 13, py + 13]]);
   };
-  const fp = order.map(i => [i, scr(i)]);
-  fp.forEach(([i, q]) => dot(i, q[0], q[1], true));
-  fp.forEach(([i, q]) => inView(q) && label(i, q[0], q[1], true));
-  const op = others.map(i => [i, scr(i)]).filter(([, q]) => inView(q));
-  op.forEach(([i, q]) => dot(i, q[0], q[1], false));
-  let room = AT.all ? 60 : 14; for (const [i, q] of op) { if (room <= 0) break; if (label(i, q[0], q[1], false)) room--; }
+  // an era's region names
+  const era = AT.era && AT.eras.find(e => e.id === AT.era);
+  if (era) for (const r of era.regions) {
+    const q = project(r.at[0], r.at[1], 0.004); if (!inView(q)) continue;
+    const txt = r.name.toUpperCase(); x.font = font(700, 11); x.letterSpacing = '1.5px';
+    const w = x.measureText(txt).width, b = [q[0] - w / 2 - 2, q[1] - 7, q[0] + w / 2 + 2, q[1] + 8];
+    if (hit(b)) continue; boxes.push(b); text(txt, q[0] - w / 2, q[1] - 6, c.dark ? '#f1ece2' : shadeTone(TONES[r.tone]), 11, 700, true);
+  }
+  // a journey's route, with numbered stops
+  // a route steps aside while the eras are being browsed
+  const j = AT.journey && AT.tab !== 'eras' && AT.journeys.find(x => x.id === AT.journey), stopAt = [];
+  if (j) {
+    const pts = routePoints(j), path = [];
+    for (let k = 0; k < pts.length; k++) {
+      if (!k) { path.push(pts[0]); continue; }
+      const [a, b] = [pts[k - 1], pts[k]], n = Math.max(2, Math.min(60, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.04)));
+      for (let s = 1; s <= n; s++) path.push([a[0] + (b[0] - a[0]) * s / n, a[1] + (b[1] - a[1]) * s / n]);
+    }
+    const qs = path.map(p => project(p[0], p[1], 0.003));
+    const line = (w, col) => { x.beginPath(); let on = false; qs.forEach(q => { if (!q) { on = false; return; } on ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1]); on = true; }); x.lineWidth = w; x.strokeStyle = col; x.lineCap = x.lineJoin = 'round'; x.stroke(); };
+    line(7, c.halo); line(3.2, c.accent);
+    for (let k = 6; k < qs.length - 1; k += 14) { // arrows along the way
+      const a = qs[k - 1], b = qs[k + 1]; if (!a || !b || !inView(qs[k])) continue;
+      const ang = Math.atan2(b[1] - a[1], b[0] - a[0]); x.save(); x.translate(qs[k][0], qs[k][1]); x.rotate(ang);
+      x.beginPath(); x.moveTo(5, 0); x.lineTo(-4, -4.5); x.lineTo(-4, 4.5); x.closePath(); x.fillStyle = c.accent; x.fill(); x.restore();
+    }
+    let n = 0;
+    j.stops.forEach(s => { if (!(s.length === 2 && s[1] > 1000)) return; n++; const q = project(...ll(s[0]), 0.003); if (inView(q)) stopAt.push([s[0], q, n]); });
+    const seen = new Set();
+    for (const [i, q, num] of stopAt) {
+      x.beginPath(); x.arc(q[0], q[1], 9, 0, Math.PI * 2); x.fillStyle = c.accent; x.fill(); x.lineWidth = 2; x.strokeStyle = c.halo; x.stroke();
+      x.font = font(700, 10); x.letterSpacing = '0px'; x.fillStyle = c.dark ? '#0b1636' : '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.fillText(seen.has(i) ? '' : num, q[0], q[1] + .5); x.textAlign = 'start';
+      boxes.push([q[0] - 9, q[1] - 9, q[0] + 9, q[1] + 9]); AT.hits.push([i, [q[0] - 13, q[1] - 13, q[0] + 13, q[1] + 13]]); seen.add(i);
+    }
+    const named = new Set(); for (const [i, q] of stopAt) if (!named.has(i)) { named.add(i); label(i, q, true, 13); }
+  }
+  // the chapter's places, then the rest of the map for context
+  const focus = new Set(j ? [] : AT.focus); if (AT.sel >= 0) focus.add(AT.sel);
+  const order = [AT.sel, ...(j ? [] : AT.focus)].filter((i, k, a) => i >= 0 && a.indexOf(i) === k);
+  const fp = order.map(i => [i, project(...ll(i), 0.002)]).filter(([, q]) => inView(q));
+  fp.forEach(([i, q]) => dot(i, q, true)); fp.forEach(([i, q]) => label(i, q, true));
+  if (AT.all || AT.cam.d < 1.2) {
+    const op = []; for (let i = 0; i < AT.data.length; i++) { if (focus.has(i)) continue; const q = project(...ll(i), 0.002); if (inView(q) && q[2] < AT.cam.d * 3) op.push([i, q]); }
+    op.forEach(([i, q]) => dot(i, q, false));
+    let room = AT.all ? 60 : 16; for (const [i, q] of op) { if (room <= 0) break; if (label(i, q, false)) room--; }
+  }
   x.letterSpacing = '0px';
 }
-/* ---- panel: the places of this chapter, a search, or one place's verses */
-function atlasPanel() {
-  const el = $('atlasPanel'), r = AT.ref;
-  if (AT.sel >= 0) {
-    const p = AT.data[AT.sel], here = r.b * 1000 + r.c, groups = new Map();
-    const mine = p[5].filter(n => Math.floor(n / 1000) === here);
-    if (mine.length) groups.set('here', mine);
-    p[5].forEach(n => { const b = Math.floor(n / 1e6); (groups.get(b) || groups.set(b, []).get(b)).push(n); });
-    const btn = n => { const b = Math.floor(n / 1e6), c = Math.floor(n / 1000) % 1000, v = n % 1000; return `<button data-n="${n}"${Math.floor(n / 1000) === here ? ' class="here"' : ''}>${c}:${v}</button>`; };
-    el.innerHTML = `<div class="at-place"><button class="at-back" data-back aria-label="Back to the list">‹</button><div><h3>${esc(p[0])}</h3>
-      <p class="at-meta">${KIND[p[3]]} · ${SURE[p[4]]} · Named in ${p[5].length} verse${p[5].length === 1 ? '' : 's'}</p></div></div>
-      <div class="at-verses">${[...groups].map(([b, ns]) => `<div class="at-book"><b>${b === 'here' ? 'In ' + BOOKS[r.b].name + ' ' + r.c : BOOKS[b].name}</b>${ns.map(btn).join('')}</div>`).join('')}</div>
-      <p class="at-credit"><a href="https://www.openbible.info/geo/ancient/${p[6]}" target="_blank" rel="noopener">About this place on OpenBible.info</a></p>`;
-    return;
-  }
-  const q = AT.q.trim().toLowerCase();
-  const list = q ? AT.data.map((p, i) => i).filter(i => AT.data[i][0].toLowerCase().includes(q))
-    .sort((a, b) => (AT.data[b][0].toLowerCase().startsWith(q) - AT.data[a][0].toLowerCase().startsWith(q)) || AT.data[b][5].length - AT.data[a][5].length).slice(0, 40) : AT.focus;
-  const where = r.vs ? refLabel(r.b, r.c, r.vs) : `${BOOKS[r.b].name} ${r.c}`;
-  const head = q ? (list.length ? `Places matching “${esc(AT.q.trim())}”` : `No place called “${esc(AT.q.trim())}”`)
-    : list.length ? `${list.length} place${list.length === 1 ? '' : 's'} in ${where}` : `No places are named in ${where}`;
-  el.innerHTML = `<form class="at-find" role="search"><input id="atQ" type="search" placeholder="Find a place" autocomplete="off" enterkeyhint="search" value="${esc(AT.q)}"></form>
-    <p class="at-count">${head}</p>
-    <div class="at-chips">${list.map(i => `<button data-i="${i}">${esc(nameOf(i, list))}</button>`).join('')}</div>
-    ${r.vs && !q ? `<button class="at-more" data-chapter>All of ${BOOKS[r.b].name} ${r.c}</button>` : ''}
-    <p class="at-legend"><span class="k1"></span>Location likely <span class="k0"></span>Uncertain</p>
-    <p class="at-credit">Places from <a href="https://www.openbible.info/geo/" target="_blank" rel="noopener">OpenBible.info</a> (CC BY 4.0) · Map from Natural Earth</p>`;
-}
+const shadeTone = h => { const n = parseInt(h.slice(1), 16); return `rgb(${[(n >> 16) & 255, (n >> 8) & 255, n & 255].map(v => Math.round(v * .55)).join(',')})`; };
+
+/* ---- panel: Places, Journeys and Eras */
 const LANDS = new Set(['Syria', 'Pisidia', 'Galatia', 'Asia', 'Macedonia', 'Achaia', 'Judea', 'Samaria', 'Galilee', 'Egypt', 'Moab', 'Edom', 'Phoenicia',
-  'Cilicia', 'Lycaonia', 'Phrygia', 'Pamphylia', 'Mesopotamia', 'Assyria', 'Gilead', 'Bashan', 'Ammonites', 'Philistia', 'Judah', 'Benjamin', 'Ephraim', 'Manasseh',
-  'Zebulun', 'Naphtali', 'Asher', 'Issachar', 'Dan', 'Simeon', 'Reuben', 'Gad', 'Media', 'Persia', 'Elam', 'Crete', 'Cyprus', 'Arabia', 'Ethiopia', 'Libya', 'Italy']);
+  'Cilicia', 'Lycaonia', 'Phrygia', 'Pamphylia', 'Mesopotamia', 'Assyria', 'Gilead', 'Bashan', 'Ammonites', 'Media', 'Persia', 'Elam', 'Crete', 'Cyprus', 'Arabia', 'Italy']);
 function nameOf(i, list) {
-  const p = AT.data[i], known = { 'ae41ab4': 'Antioch of Syria', 'a6c704a': 'Pisidian Antioch' }[p[6].split('/')[0]];
+  const p = AT.data[i], known = { 'antioch-1': 'Antioch of Syria', 'antioch-2': 'Pisidian Antioch' }[p[6]];
   if (known) return known;
   if (!list || list.filter(j => AT.data[j][0] === p[0]).length < 2) return p[0];
   let best = null, bd = Infinity;
-  AT.data.forEach((q, j) => { if (!LANDS.has(q[0]) || q[0] === p[0]) return; const d = (q[1] - p[1]) ** 2 + (q[2] - p[2]) ** 2; if (d < bd) { bd = d; best = q[0]; } });
+  AT.data.forEach(q => { if (!LANDS.has(q[0]) || q[0] === p[0]) return; const dd = (q[1] - p[1]) ** 2 + (q[2] - p[2]) ** 2; if (dd < bd) { bd = dd; best = q[0]; } });
   return best ? `${p[0]} (${best})` : p[0];
+}
+const refText = n => { const b = Math.floor(n / 1e6), c = Math.floor(n / 1000) % 1000, v = n % 1000; return `${BOOKS[b].name} ${c}:${v}`; };
+function atlasPanel(keep) {
+  const el = $('atlasPanel'), r = AT.ref, tabs = `<div class="at-tabs" role="tablist">${[['places', 'Places'], ['journeys', 'Journeys'], ['eras', 'Eras']]
+    .map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${AT.tab === k}"${AT.tab === k ? ' class="on"' : ''}>${t}</button>`).join('')}</div>`;
+  let body = '';
+  if (AT.sel >= 0) {
+    const p = AT.data[AT.sel], here = r.b * 1000 + r.c, groups = new Map(), mine = p[5].filter(n => Math.floor(n / 1000) === here);
+    if (mine.length) groups.set('here', mine);
+    p[5].forEach(n => { const b = Math.floor(n / 1e6); (groups.get(b) || groups.set(b, []).get(b)).push(n); });
+    const btn = n => `<button data-n="${n}"${Math.floor(n / 1000) === here ? ' class="here"' : ''}>${Math.floor(n / 1000) % 1000}:${n % 1000}</button>`;
+    const where = p[8] === 2 ? `Debated: ${p[9]} proposed sites` : SURE[p[8]];
+    body = `<div class="at-place"><button class="at-back" data-back aria-label="Back">‹</button><div><h3>${esc(nameOf(AT.sel))}</h3>
+      ${p[10] ? `<p class="at-fact">${esc(p[10])}</p>` : ''}</div></div>
+      <dl class="at-facts"><div><dt>Type</dt><dd>${esc(p[7])}</dd></div><div><dt>Location</dt><dd>${where}</dd></div>
+        <div><dt>In Scripture</dt><dd>${p[5].length} verse${p[5].length === 1 ? '' : 's'}</dd></div></dl>
+      <div class="at-verses">${[...groups].map(([b, ns]) => `<div class="at-book"><b>${b === 'here' ? 'In ' + BOOKS[r.b].name + ' ' + r.c : BOOKS[b].name}</b>${ns.map(btn).join('')}</div>`).join('')}</div>`;
+  } else if (AT.tab === 'journeys') {
+    const j = AT.journey && AT.journeys.find(x => x.id === AT.journey);
+    if (j) {
+      let n = 0;
+      body = `<div class="at-place"><button class="at-back" data-unjourney aria-label="Back to journeys">‹</button><div><h3>${esc(j.title)}</h3><p class="at-fact">${esc(j.when)}${j.route ? ' · ' + esc(j.route) : ''}</p></div></div>
+        <ol class="at-stops">${j.stops.filter(s => s[1] > 1000).map(s => `<li><button class="at-stop" data-i="${s[0]}"><i>${++n}</i>${esc(nameOf(s[0]))}</button><button class="at-ref" data-n="${s[1]}">${refText(s[1])}</button></li>`).join('')}</ol>`;
+    } else {
+      const list = (lo, hi) => AT.journeys.filter(x => x.chapters[0][0] >= lo && x.chapters[0][0] < hi)
+        .map(x => `<button class="at-item" data-journey="${x.id}"><b>${esc(x.title)}</b><span>${esc(x.when)}</span></button>`).join('');
+      body = `<h4 class="at-h">Old Testament</h4>${list(0, 39)}<h4 class="at-h">New Testament</h4>${list(39, 66)}`;
+    }
+  } else if (AT.tab === 'eras') {
+    const e = AT.era && AT.eras.find(x => x.id === AT.era);
+    if (e) {
+      const names = [...new Map(e.regions.map(x => [x.name, x])).values()];
+      body = `<div class="at-place"><button class="at-back" data-unera aria-label="Back to eras">‹</button><div><h3>${esc(e.title)}</h3><p class="at-fact">${esc(e.date)} · ${esc(e.about)}</p></div></div>
+        <div class="at-legend2">${names.map(x => `<button data-region="${esc(x.name)}"><i style="background:${TONES[x.tone]}"></i>${esc(x.name)}</button>`).join('')}</div>
+        <p class="at-credit">Borders are approximate.</p>`;
+    } else body = AT.eras.map(x => `<button class="at-item" data-era="${x.id}"><b>${esc(x.title)}</b><span>${esc(x.date)}</span></button>`).join('');
+  } else {
+    const q = AT.q.trim().toLowerCase();
+    const list = q ? AT.data.map((p, i) => i).filter(i => AT.data[i][0].toLowerCase().includes(q))
+      .sort((a, b) => (AT.data[b][0].toLowerCase().startsWith(q) - AT.data[a][0].toLowerCase().startsWith(q)) || AT.data[b][5].length - AT.data[a][5].length).slice(0, 40) : AT.focus;
+    const where = r.vs ? refLabel(r.b, r.c, r.vs) : `${BOOKS[r.b].name} ${r.c}`;
+    const head = q ? (list.length ? `Places matching “${esc(AT.q.trim())}”` : `No place called “${esc(AT.q.trim())}”`)
+      : list.length ? `${list.length} place${list.length === 1 ? '' : 's'} in ${where}` : `No places are named in ${where}`;
+    const sj = AT.journeys.filter(x => inChapters(x.chapters, r.b, r.c)), se = AT.eras.filter(x => inChapters(x.chapters, r.b, r.c)).slice(0, 1);
+    const sugg = q ? '' : [...sj.map(x => `<button data-journey="${x.id}"><svg viewBox="0 0 24 24"><path d="M5 19c4-1 3-7 7-8s3-6 7-6"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/></svg>${esc(x.title)}</button>`),
+      ...se.map(x => `<button data-era="${x.id}"><svg viewBox="0 0 24 24"><path d="M4 6l5-2 6 2 5-2v14l-5 2-6-2-5 2z"/></svg>${esc(x.title)}</button>`)].join('');
+    body = `<form class="at-find" role="search"><input id="atQ" type="search" placeholder="Find a place" autocomplete="off" enterkeyhint="search" value="${esc(AT.q)}"></form>
+      ${sugg ? `<div class="at-sugg">${sugg}</div>` : ''}
+      <p class="at-count">${head}</p>
+      <div class="at-chips">${list.map(i => `<button data-i="${i}">${esc(nameOf(i, list))}</button>`).join('')}</div>
+      ${r.vs && !q ? `<button class="at-more" data-chapter>All of ${BOOKS[r.b].name} ${r.c}</button>` : ''}
+      <p class="at-legend"><span class="k1"></span>Location likely <span class="k0"></span>Uncertain</p>
+      <p class="at-credit">Places from <a href="https://www.openbible.info/geo/" target="_blank" rel="noopener">OpenBible.info</a> (CC BY 4.0) · Elevation from Mapzen Terrain Tiles · Water from Natural Earth</p>`;
+  }
+  el.innerHTML = tabs + body;
+  if (!keep) el.scrollTop = 0;
 }
 function atlasPick(i) {
   AT.sel = i; atlasPanel();
-  const [px, py] = P(i), m = 70;
-  const sx = (px - AT.cx) * AT.s + AT.w / 2, sy = (py - AT.cy) * AT.s + AT.h / 2;
-  if (AT.focus.includes(i) && sx > m && sx < AT.w - m && sy > m && sy < AT.h - m) atlasDraw(); // already in view
-  else flyTo({ cx: px, cy: py, s: Math.max(AT.s, 160) });
+  const q = project(...ll(i), 0.002), m = 60;
+  if (q && q[0] > m && q[0] < AT.w - m && q[1] > m && q[1] < AT.h - m && AT.cam.d < 3) atlasDraw();
+  else fitTo([ll(i)]);
 }
 $('atlasPanel').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
-  if (t.dataset.i) return atlasPick(+t.dataset.i);
-  if ('back' in t.dataset) { AT.sel = -1; atlasPanel(); return atlasFit(); }
-  if ('chapter' in t.dataset) { openAtlas(); return; }
-  if (t.dataset.n) { const n = +t.dataset.n; closeSheets(); goTo(Math.floor(n / 1e6), Math.floor(n / 1000) % 1000, n % 1000, S.pos.t, 'pulse'); }
+  const D = t.dataset;
+  if (D.tab) { AT.tab = D.tab; AT.sel = -1; atlasPanel(); atlasDraw(); if ((D.tab === 'journeys' && AT.journey) || (D.tab === 'eras' && AT.era)) atlasFit(); return; }
+  if (D.journey) { AT.journey = D.journey; AT.tab = 'journeys'; AT.sel = -1; atlasPanel(); return atlasFit(); }
+  if ('unjourney' in D) { AT.journey = null; atlasPanel(); atlasDraw(); return; }
+  if (D.era) { AT.era = D.era; AT.tab = 'eras'; AT.sel = -1; eraTextures(); atlasPanel(); return atlasFit(); }
+  if ('unera' in D) { AT.era = null; eraTextures(); atlasPanel(); atlasDraw(); return; }
+  if (D.region) { const r = AT.eras.find(x => x.id === AT.era).regions.find(x => x.name === D.region); return fitTo(r.rings.flatMap(p => { const a = p[0], o = []; for (let i = 0; i < a.length; i += 2) o.push([a[i] / 100, a[i + 1] / 100]); return o; })); }
+  if (D.i) return atlasPick(+D.i);
+  if ('back' in D) { AT.sel = -1; atlasPanel(); return atlasFit(); }
+  if ('chapter' in D) return openAtlas();
+  if (D.n) { const n = +D.n; closeSheets(); goTo(Math.floor(n / 1e6), Math.floor(n / 1000) % 1000, n % 1000, S.pos.t, 'pulse'); }
 });
-$('atlasPanel').addEventListener('input', e => { if (e.target.id !== 'atQ') return; AT.q = e.target.value; const pos = e.target.selectionStart; atlasPanel(); const f = $('atQ'); f.focus(); f.setSelectionRange(pos, pos); });
+$('atlasPanel').addEventListener('input', e => { if (e.target.id !== 'atQ') return; AT.q = e.target.value; const pos = e.target.selectionStart; atlasPanel(true); const f = $('atQ'); f.focus(); f.setSelectionRange(pos, pos); });
 $('atlasPanel').addEventListener('submit', e => { e.preventDefault(); const b = $('atlasPanel').querySelector('.at-chips button'); if (b) { $('atQ').blur(); atlasPick(+b.dataset.i); } });
 $('atlasAll').onclick = () => { AT.all = !AT.all; $('atlasAll').setAttribute('aria-pressed', AT.all); atlasDraw(); };
-$('azIn').onclick = () => flyTo({ cx: AT.cx, cy: AT.cy, s: AT.s * 2 });
-$('azOut').onclick = () => flyTo({ cx: AT.cx, cy: AT.cy, s: AT.s / 2 });
+$('azIn').onclick = () => flyTo({ d: AT.cam.d / 2 });
+$('azOut').onclick = () => flyTo({ d: AT.cam.d * 2 });
 $('azFit').onclick = () => atlasFit();
-new ResizeObserver(() => { if (!$('atlas').hidden && AT.map) atlasSize(); }).observe($('atlasCv').parentElement);
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (AT.map) { atlasColours(); atlasDraw(); } });
-/* ---- gestures: drag to pan, pinch or wheel to zoom, tap a place */
+$('azTilt').onclick = () => flyTo({ pitch: AT.cam.pitch > 1.3 ? 0.96 : 1.5, bear: 0 });
+new ResizeObserver(() => { if (!$('atlas').hidden && AT.data) atlasSize(); }).observe($('atlasCv').parentElement);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (AT.data) { atlasColours(); atlasDraw(); } });
+$('atlasGL').addEventListener('webglcontextlost', e => { e.preventDefault(); AT.gl = null; });
+$('atlasGL').addEventListener('webglcontextrestored', () => { AT.gl = glInit(); eraTextures(); atlasDraw(); });
+/* ---- gestures: drag to move, pinch to zoom, twist to turn, two fingers up or down to tilt; with a mouse, right-drag turns and tilts */
 {
-  const cv = $('atlasCv'), pts = new Map(); let start = null, moved = 0, pinch = null;
-  const zoomAt = (f, mx, my) => {
-    const ns = Math.min(4000, Math.max(sMin(), AT.s * f)), k = 1 / AT.s - 1 / ns;
-    AT.cx += (mx - AT.w / 2) * k; AT.cy += (my - AT.h / 2) * k; AT.s = ns; clampView(); atlasDraw();
-  };
+  const cv = $('atlasCv'), pts = new Map(); let start = null, moved = 0, two = null;
   const local = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  const pan = (dx, dy) => {
+    const c = AT.cam, u = 2 * c.d * Math.tan(FOV / 2) / AT.h, sb = Math.sin(c.bear), cb = Math.cos(c.bear), sp = Math.max(Math.sin(c.pitch), 0.45);
+    c.x -= (cb * dx - sb * dy / sp) * u; c.z -= (sb * dx + cb * dy / sp) * u; clampCam(); atlasDraw();
+  };
+  const turn = (dx, dy) => { AT.cam.bear += dx * 0.006; AT.cam.pitch -= dy * 0.005; clampCam(); atlasDraw(); };
+  cv.addEventListener('contextmenu', e => e.preventDefault());
   cv.addEventListener('pointerdown', e => {
     cancelAnimationFrame(flyRaf); cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, local(e));
-    if (pts.size === 1) { start = { t: Date.now(), p: local(e) }; moved = 0; }
-    if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); }
+    if (pts.size === 1) { start = { t: Date.now(), p: local(e), turn: e.button === 2 || e.ctrlKey || e.shiftKey }; moved = 0; }
+    if (pts.size === 2) { const [a, b] = [...pts.values()]; two = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), ang: Math.atan2(b[1] - a[1], b[0] - a[0]), y: (a[1] + b[1]) / 2 }; }
   });
   cv.addEventListener('pointermove', e => {
-    if (!pts.has(e.pointerId) || !AT.map) return;
+    if (!pts.has(e.pointerId) || !AT.data) return;
     const prev = pts.get(e.pointerId), now = local(e); pts.set(e.pointerId, now);
     if (pts.size === 1) {
       moved += Math.hypot(now[0] - prev[0], now[1] - prev[1]);
-      AT.cx -= (now[0] - prev[0]) / AT.s; AT.cy -= (now[1] - prev[1]) / AT.s; clampView(); atlasDraw();
-    } else if (pts.size === 2) {
-      moved = 99; const [a, b] = [...pts.values()], dist = Math.hypot(a[0] - b[0], a[1] - b[1]);
-      if (pinch) zoomAt(dist / pinch, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); pinch = dist;
+      start?.turn ? turn(now[0] - prev[0], now[1] - prev[1]) : pan(now[0] - prev[0], now[1] - prev[1]);
+    } else if (pts.size === 2 && two) {
+      moved = 99; const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), ang = Math.atan2(b[1] - a[1], b[0] - a[0]), y = (a[1] + b[1]) / 2;
+      let da = ang - two.ang; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI;
+      AT.cam.d *= two.d / d; AT.cam.bear -= da;
+      if (Math.abs(d - two.d) < 4) AT.cam.pitch -= (y - two.y) * 0.006; // both fingers moving together: tilt
+      two = { d, ang, y }; clampCam(); atlasDraw();
     }
   });
   const up = e => {
     if (!pts.has(e.pointerId)) return;
-    pts.delete(e.pointerId); if (pts.size < 2) pinch = null;
+    pts.delete(e.pointerId); if (pts.size < 2) two = null;
     if (pts.size || !start) return;
-    if (moved < 8 && Date.now() - start.t < 500 && AT.hits) {
+    if (moved < 8 && Date.now() - start.t < 500) {
       const [mx, my] = start.p, h = AT.hits.filter(([, b]) => mx >= b[0] && mx <= b[2] && my >= b[1] && my <= b[3]);
       if (h.length) atlasPick(h[h.length - 1][0]);
     }
     start = null;
   };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-  cv.addEventListener('wheel', e => { e.preventDefault(); const [mx, my] = local(e); zoomAt(Math.exp(-e.deltaY * 0.0018), mx, my); }, { passive: false });
-  cv.addEventListener('dblclick', e => { const [mx, my] = local(e); zoomAt(2, mx, my); });
+  cv.addEventListener('wheel', e => { e.preventDefault(); AT.cam.d *= Math.exp(e.deltaY * 0.0016); clampCam(); atlasDraw(); }, { passive: false });
+  cv.addEventListener('dblclick', () => flyTo({ d: AT.cam.d / 2 }));
 }
 
 /* ================= Relayout ================= */
