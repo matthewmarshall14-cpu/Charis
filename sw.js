@@ -1,5 +1,5 @@
 // Offline support: keeps the app and the built-in translations on the phone.
-const CACHE = 'charis-v27';
+const CACHE = 'charis-v28';
 // The Atlas's map files are large and rarely change: they keep their own cache across releases.
 const MAP = 'charis-map-v1', MAPFILES = /\/data\/(atlas|terrain)/;
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'books.js', 'manifest.webmanifest',
