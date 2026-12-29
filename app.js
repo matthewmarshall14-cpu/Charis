@@ -658,8 +658,21 @@ function openSheet(id) {
   closeSheets(true); closeDrawer(true);
   clearSel();
   $(id).hidden = false; $('scrim').hidden = innerWidth < 700;
-  ({ trans: renderTrans, lib: renderLib, search: () => setTimeout(() => $('q').focus(), 60), settings: fillSettings })[id]?.();
+  ({ atlas: loadAtlas, trans: renderTrans, lib: renderLib, search: () => setTimeout(() => $('q').focus(), 60), settings: fillSettings })[id]?.();
   try { if (!history.state?.sheet) history.pushState({ sheet: 1 }, ''); } catch {}
+}
+// The Anselm Project's Bible Atlas, opened at the chapter being read. Their site draws it; Charis only frames it.
+const ATLAS = 'https://www.anselm-project.com/atlas/';
+function loadAtlas() {
+  const C = view ? view.C : S.pos, name = `${BOOKS[C.b].name} ${C.c}`, url = ATLAS + '?ref=' + encodeURIComponent(name);
+  $('atlasTitle').textContent = 'Atlas · ' + name; $('atlasOut').href = url;
+  const f = $('atlasFrame'), msg = $('atlasMsg');
+  if (!navigator.onLine) { msg.textContent = 'The Atlas needs an internet connection.'; f.hidden = true; return; }
+  f.hidden = false;
+  if (f.dataset.url === url) return; // same chapter: keep the map as it was left
+  msg.textContent = 'Opening the Atlas…'; f.style.visibility = 'hidden';
+  f.onload = () => { f.style.visibility = ''; };
+  f.dataset.url = url; f.src = url;
 }
 function closeSheets(silent) {
   const had = openSheets().length;

@@ -36,6 +36,7 @@
     <button data-go="notes"><span><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12.5h5"/></svg></span>Notes</button>
     <button data-go="hist"><span><svg viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4.5H8"/><path d="M12 7.5V12l3 2"/></svg></span>History</button>
     <button data-go="orig"><span><svg viewBox="0 0 24 24"><path d="M5 5h6M8 5v14M14 9h5M14 13h5M14 17h3"/></svg></span>Hebrew &amp; Greek</button>
+    <button data-go="atlas"><span><svg viewBox="0 0 24 24"><path d="M9 4 3.5 6v14L9 18l6 2 5.5-2V4L15 6z"/><path d="M9 4v14M15 6v14"/></svg></span>Atlas</button>
   </nav>
   <div class="dr-tabs" role="tablist" aria-label="Testament">
     <button role="tab" data-t="0" class="on" aria-selected="true">Old Testament</button><button role="tab" data-t="39" aria-selected="false">New Testament</button><i class="dr-bar"></i>
@@ -110,6 +111,14 @@
     </select>
   </form>
   <div class="sheet-body" id="searchBody"></div>
+</section>
+
+<section class="sheet atlas" id="atlas" hidden aria-label="Bible Atlas">
+  <div class="sheet-head"><h2 id="atlasTitle">Atlas</h2>
+    <a class="icon" id="atlasOut" target="_blank" rel="noopener" aria-label="Open the Atlas in the browser"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5H5V6h5"/></svg></a>
+    <button class="icon" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="atlas-body"><p class="atlas-wait" id="atlasMsg">Opening the Atlas…</p><iframe id="atlasFrame" title="Anselm Project Bible Atlas" allow="fullscreen"></iframe></div>
+  <p class="atlas-by">Map by the <a href="https://www.anselm-project.com/atlas/" target="_blank" rel="noopener">Anselm Project</a></p>
 </section>
 
 <section class="sheet" id="orig" hidden aria-label="Hebrew and Greek">
