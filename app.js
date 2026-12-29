@@ -570,6 +570,8 @@ function showBar() {
   $('vbMark').textContent = S.ann.bm[`${C.b}.${C.c}.${vs[0]}`] ? 'Remove bookmark' : 'Bookmark';
   $('vbNote').textContent = S.ann.notes[`${C.b}.${C.c}.${vs[0]}`] ? 'Edit note' : 'Note';
   $('vbOrig').textContent = C.b < 39 ? 'Hebrew' : 'Greek';
+  const mapBtn = () => { $('vbMap').hidden = !placesFor(C.b, C.c, vs).length; };
+  $('vbMap').hidden = true; if (AT.data) mapBtn(); else atlasData().then(() => { if (!$('verseBar').hidden) mapBtn(); }).catch(() => {});
   $('verseBar').hidden = false;
 }
 function hideBar() { $('verseBar').hidden = true; }
@@ -658,21 +660,8 @@ function openSheet(id) {
   closeSheets(true); closeDrawer(true);
   clearSel();
   $(id).hidden = false; $('scrim').hidden = innerWidth < 700;
-  ({ atlas: loadAtlas, trans: renderTrans, lib: renderLib, search: () => setTimeout(() => $('q').focus(), 60), settings: fillSettings })[id]?.();
+  ({ trans: renderTrans, lib: renderLib, search: () => setTimeout(() => $('q').focus(), 60), settings: fillSettings })[id]?.();
   try { if (!history.state?.sheet) history.pushState({ sheet: 1 }, ''); } catch {}
-}
-// The Anselm Project's Bible Atlas, opened at the chapter being read. Their site draws it; Charis only frames it.
-const ATLAS = 'https://www.anselm-project.com/atlas/';
-function loadAtlas() {
-  const C = view ? view.C : S.pos, name = `${BOOKS[C.b].name} ${C.c}`, url = ATLAS + '?ref=' + encodeURIComponent(name);
-  $('atlasTitle').textContent = 'Atlas · ' + name; $('atlasOut').href = url;
-  const f = $('atlasFrame'), msg = $('atlasMsg');
-  if (!navigator.onLine) { msg.textContent = 'The Atlas needs an internet connection.'; f.hidden = true; return; }
-  f.hidden = false;
-  if (f.dataset.url === url) return; // same chapter: keep the map as it was left
-  msg.textContent = 'Opening the Atlas…'; f.style.visibility = 'hidden';
-  f.onload = () => { f.style.visibility = ''; };
-  f.dataset.url = url; f.src = url;
 }
 function closeSheets(silent) {
   const had = openSheets().length;
@@ -790,6 +779,7 @@ drawer.querySelector('.dr-menu').onclick = e => {
   const g = e.target.closest('[data-go]')?.dataset.go; if (!g) return;
   if (['hist', 'bm', 'notes'].includes(g)) { libTab = g; return openSheet('lib'); }
   if (g === 'orig') { closeDrawer(true); const C = view ? view.C : S.pos; return openOriginal(C.b, C.c, view ? firstVerse(view.C, view.s) : S.pos.v); }
+  if (g === 'atlas') { closeDrawer(true); return openAtlas(); }
   if (g === 'backup') { openSheet('settings'); return setTimeout(() => $('dataHead').scrollIntoView({ block: 'start' }), 60); }
   openSheet(g);
 };
@@ -1266,7 +1256,267 @@ $('wsBody').onclick = e => {
 };
 function backToIl() { showIl(); requestAnimationFrame(() => ($('ogBody').scrollTop = og.scroll || 0)); }
 $('ogBack').onclick = () => { if (history.state?.ws) history.back(); else backToIl(); };
+$('vbMap').onclick = () => { const vs = selList(); clearSel(); openAtlas(vs); };
 $('vbOrig').onclick = () => { const C = view.C, v = selList()[0]; openOriginal(C.b, C.c, v); };
+
+/* ================= Atlas: Charis's own map of the places in the Bible =================
+   Places: OpenBible.info Bible Geocoding Data (CC BY 4.0). Coasts and rivers: Natural Earth.
+   Drawn on a canvas in an equirectangular projection (x = lon·K, y = −lat), so it works offline. */
+const AT = { data: null, map: null, loading: null, byChap: null, byVerse: null, focus: [], sel: -1, all: false, q: '',
+  ref: null, cx: 35.3 * 0.85, cy: -31.8, s: 60, w: 0, h: 0, paths: null, col: null, dirty: false };
+const K = 0.85, KIND = { town: 'Town', region: 'Region', mount: 'Mountain', water: 'Water', island: 'Island', site: 'Place' };
+const SURE = ['Location uncertain', 'Location possible', 'Location likely'];
+function atlasData() {
+  return AT.loading ||= Promise.all(['data/atlas.json', 'data/atlas-map.json'].map(u => fetch(u).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })))
+    .then(([d, m]) => {
+      AT.data = d.places; AT.map = m; AT.byChap = new Map(); AT.byVerse = new Map();
+      d.places.forEach((p, i) => p[5].forEach(n => {
+        const ck = Math.floor(n / 1000), a = AT.byChap.get(ck) || AT.byChap.set(ck, []).get(ck);
+        if (a[a.length - 1] !== i) a.push(i);
+        (AT.byVerse.get(n) || AT.byVerse.set(n, []).get(n)).push(i);
+      }));
+    }).catch(e => { AT.loading = null; throw e; });
+}
+const vKey = (b, c, v) => b * 1000000 + c * 1000 + v;
+function placesFor(b, c, vs) {
+  if (!AT.data) return [];
+  const list = vs ? [...new Set(vs.flatMap(v => AT.byVerse.get(vKey(b, c, v)) || []))] : (AT.byChap.get(b * 1000 + c) || []).slice();
+  const first = i => AT.data[i][5].find(n => Math.floor(n / 1000) === b * 1000 + c) || 0;
+  return list.sort((x, y) => first(x) - first(y) || AT.data[y][5].length - AT.data[x][5].length);
+}
+// Open the Atlas at the chapter being read, or at the places in some selected verses.
+async function openAtlas(vs) {
+  const C = view ? view.C : S.pos;
+  AT.ref = { b: C.b, c: C.c, vs: vs || null }; AT.sel = -1; AT.q = '';
+  openSheet('atlas');
+  $('atlasTitle').textContent = vs ? refLabel(C.b, C.c, vs) : `${BOOKS[C.b].name} ${C.c}`;
+  $('atlasPanel').innerHTML = '<p class="at-note">Opening the Atlas…</p>';
+  try { await atlasData(); } catch { $('atlasPanel').innerHTML = '<p class="at-note">The Atlas could not be opened. Try again once you are online.</p>'; return; }
+  if ($('atlas').hidden) return;
+  AT.focus = placesFor(C.b, C.c, vs);
+  atlasPanel(); atlasSize(); atlasFit(true); // the panel first: its height sets the map's
+}
+function loadAtlas() { if (!AT.ref) openAtlas(); }
+/* ---- view */
+const P = i => [AT.data[i][1] * K, -AT.data[i][2]];
+function atlasSize() {
+  const cv = $('atlasCv'), r = cv.parentElement.getBoundingClientRect(), d = devicePixelRatio || 1;
+  if (!r.width) return;
+  AT.w = r.width; AT.h = r.height; cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d);
+  atlasColours(); atlasDraw(true);
+}
+function sMin() { const [W, Sb, E, N] = AT.map.bounds; return Math.max(AT.w / ((E - W) * K), AT.h / (N - Sb)); }
+function clampView() {
+  const [W, Sb, E, N] = AT.map.bounds;
+  AT.s = Math.min(4000, Math.max(sMin(), AT.s));
+  const hw = AT.w / 2 / AT.s, hh = AT.h / 2 / AT.s;
+  AT.cx = Math.min(E * K - hw, Math.max(W * K + hw, AT.cx)); AT.cy = Math.min(-Sb - hh, Math.max(-N + hh, AT.cy));
+}
+function atlasFit(now) {
+  const pts = (AT.sel >= 0 ? [AT.sel] : AT.focus).map(P);
+  let to;
+  if (!pts.length) to = { cx: 35.4 * K, cy: -31.6, s: Math.min(AT.w, AT.h) / 4.2 }; // the Holy Land
+  else {
+    // room for labels on the left and right, the zoom buttons on the right
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), padX = 84, padY = 40;
+    const dx = Math.max(...xs) - Math.min(...xs), dy = Math.max(...ys) - Math.min(...ys);
+    const s = Math.min((AT.w - padX * 2) / Math.max(dx, .01), (AT.h - padY * 2) / Math.max(dy, .01));
+    to = { cx: (Math.max(...xs) + Math.min(...xs)) / 2, cy: (Math.max(...ys) + Math.min(...ys)) / 2, s: Math.min(s, pts.length === 1 ? Math.max(AT.s, 160) : 420) };
+  }
+  flyTo(to, now);
+}
+let flyRaf = 0;
+function flyTo(to, now) {
+  cancelAnimationFrame(flyRaf);
+  if (now || reduced.matches) { Object.assign(AT, to); clampView(); return atlasDraw(true); }
+  const from = { cx: AT.cx, cy: AT.cy, s: AT.s }, t0 = performance.now();
+  const step = t => {
+    const k = Math.min(1, (t - t0) / 420), e = 1 - Math.pow(1 - k, 3);
+    AT.s = Math.exp(Math.log(from.s) + (Math.log(to.s) - Math.log(from.s)) * e);
+    AT.cx = from.cx + (to.cx - from.cx) * e; AT.cy = from.cy + (to.cy - from.cy) * e; clampView(); atlasDraw(true);
+    if (k < 1) flyRaf = requestAnimationFrame(step);
+  };
+  flyRaf = requestAnimationFrame(step);
+}
+/* ---- drawing */
+function atlasColours() {
+  // theme colours resolved to rgb, and mixed here: a canvas may not take color-mix()
+  const probe = document.createElement('i'), el = $('atlas');
+  el.appendChild(probe);
+  const get = v => { probe.style.color = `var(${v})`; return (getComputedStyle(probe).color.match(/[\d.]+/g) || [0, 0, 0]).slice(0, 3).map(Number); };
+  const page = get('--page'), accent = get('--accent'), ink = get('--ink'), soft = get('--soft');
+  probe.remove();
+  const rgb = a => `rgb(${a.map(Math.round).join(',')})`, mix = (a, b, k) => rgb(a.map((v, i) => v * k + b[i] * (1 - k)));
+  AT.col = { land: rgb(page), sea: mix(accent, page, .17), coast: mix(accent, page, .38), river: mix(accent, page, .5),
+    ink: rgb(ink), soft: rgb(soft), accent: rgb(accent), halo: rgb(page), dim: mix(soft, page, .55) };
+}
+function atlasPaths() {
+  const ring = (p, a, close) => { for (let i = 0; i < a.length; i += 2) p[i ? 'lineTo' : 'moveTo'](a[i] / 100 * K, -a[i + 1] / 100); if (close) p.closePath(); };
+  const land = new Path2D(), lakes = new Path2D(), rivers = new Path2D(), coast = new Path2D();
+  AT.map.land.forEach(a => ring(land, a, true)); AT.map.lakes.forEach(a => ring(lakes, a, true));
+  AT.map.rivers.forEach(a => ring(rivers, a, false)); AT.map.coast.forEach(a => ring(coast, a, false));
+  return AT.paths = { land, lakes, rivers, coast };
+}
+function atlasDraw(now) {
+  if (!now) { if (!AT.dirty) { AT.dirty = true; requestAnimationFrame(() => { AT.dirty = false; atlasDraw(true); }); } return; }
+  if (!AT.map || !AT.w) return;
+  const cv = $('atlasCv'), x = cv.getContext('2d'), d = devicePixelRatio || 1, c = AT.col, s = AT.s, paths = AT.paths || atlasPaths();
+  x.setTransform(d, 0, 0, d, 0, 0); x.fillStyle = c.sea; x.fillRect(0, 0, AT.w, AT.h);
+  x.setTransform(d * s, 0, 0, d * s, d * (AT.w / 2 - AT.cx * s), d * (AT.h / 2 - AT.cy * s));
+  x.lineJoin = x.lineCap = 'round';
+  x.fillStyle = x.strokeStyle = c.land; x.lineWidth = 1 / s; x.fill(paths.land, 'evenodd'); x.stroke(paths.land); // the stroke closes seams
+  x.fillStyle = c.sea; x.fill(paths.lakes);
+  x.strokeStyle = c.river; x.lineWidth = 1.4 / s; x.stroke(paths.rivers);
+  x.strokeStyle = c.coast; x.lineWidth = 1.1 / s; x.stroke(paths.coast);
+  x.setTransform(d, 0, 0, d, 0, 0);
+  const scr = i => { const p = P(i); return [(p[0] - AT.cx) * s + AT.w / 2, (p[1] - AT.cy) * s + AT.h / 2]; };
+  const inView = ([px, py]) => px > -60 && px < AT.w + 60 && py > -30 && py < AT.h + 30;
+  const focus = new Set(AT.focus); if (AT.sel >= 0) focus.add(AT.sel);
+  const boxes = [], hit = (b) => boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
+  const font = (w, sz) => `${w} ${sz}px Figtree, system-ui, sans-serif`;
+  AT.hits = [];
+  // which places show: the focus always; the rest of the map when "All places" is on, or as context once zoomed in
+  const others = AT.all || s > 150 ? AT.data.map((p, i) => i).filter(i => !focus.has(i)) : [];
+  const order = [AT.sel, ...AT.focus.filter(i => i !== AT.sel)].filter(i => i >= 0);
+  const label = (i, px, py, on) => {
+    const p = AT.data[i], region = p[3] === 'region', txt = region ? p[0].toUpperCase() : p[0];
+    const sz = on ? 14 : region ? 11 : 12;
+    x.font = region ? font(on ? 700 : 600, sz) : font(on ? 700 : 500, sz); x.letterSpacing = region ? '1.5px' : '0px';
+    const w = x.measureText(txt).width, h = sz + 2;
+    const tries = region ? [[px - w / 2, py - h / 2]] : [[px + 8, py - h / 2], [px - 8 - w, py - h / 2], [px - w / 2, py - 7 - h], [px - w / 2, py + 7]];
+    for (const [lx, ly] of tries) {
+      const b = [lx - 2, ly - 1, lx + w + 2, ly + h + 1];
+      if (hit(b)) continue;
+      boxes.push(b);
+      x.lineWidth = 3.5; x.strokeStyle = c.halo; x.lineJoin = 'round'; x.textBaseline = 'top';
+      x.strokeText(txt, lx, ly + 1);
+      x.fillStyle = on ? (i === AT.sel || region || p[3] === 'water' ? c.accent : c.ink) : c.soft;
+      x.fillText(txt, lx, ly + 1);
+      AT.hits.push([i, b]);
+      return true;
+    }
+    return false;
+  };
+  const dot = (i, px, py, on) => {
+    const p = AT.data[i], r = on ? (i === AT.sel ? 7 : 5.5) : 2.6;
+    if (p[3] === 'region') return;
+    x.beginPath(); x.arc(px, py, r, 0, Math.PI * 2);
+    if (on) {
+      x.lineWidth = 2.5; x.strokeStyle = c.halo; x.stroke();
+      if (p[4] === 2) { x.fillStyle = c.accent; x.fill(); }
+      else { x.fillStyle = c.halo; x.fill(); x.lineWidth = 2; x.strokeStyle = c.accent; x.stroke(); }
+      if (i === AT.sel) { x.beginPath(); x.arc(px, py, r + 5, 0, Math.PI * 2); x.lineWidth = 2; x.strokeStyle = c.accent; x.stroke(); }
+    } else { x.fillStyle = c.dim; x.fill(); }
+    boxes.push([px - r, py - r, px + r, py + r]);
+    AT.hits.push([i, [px - 12, py - 12, px + 12, py + 12]]);
+  };
+  const fp = order.map(i => [i, scr(i)]);
+  fp.forEach(([i, q]) => dot(i, q[0], q[1], true));
+  fp.forEach(([i, q]) => inView(q) && label(i, q[0], q[1], true));
+  const op = others.map(i => [i, scr(i)]).filter(([, q]) => inView(q));
+  op.forEach(([i, q]) => dot(i, q[0], q[1], false));
+  let room = AT.all ? 60 : 14; for (const [i, q] of op) { if (room <= 0) break; if (label(i, q[0], q[1], false)) room--; }
+  x.letterSpacing = '0px';
+}
+/* ---- panel: the places of this chapter, a search, or one place's verses */
+function atlasPanel() {
+  const el = $('atlasPanel'), r = AT.ref;
+  if (AT.sel >= 0) {
+    const p = AT.data[AT.sel], here = r.b * 1000 + r.c, groups = new Map();
+    const mine = p[5].filter(n => Math.floor(n / 1000) === here);
+    if (mine.length) groups.set('here', mine);
+    p[5].forEach(n => { const b = Math.floor(n / 1e6); (groups.get(b) || groups.set(b, []).get(b)).push(n); });
+    const btn = n => { const b = Math.floor(n / 1e6), c = Math.floor(n / 1000) % 1000, v = n % 1000; return `<button data-n="${n}"${Math.floor(n / 1000) === here ? ' class="here"' : ''}>${c}:${v}</button>`; };
+    el.innerHTML = `<div class="at-place"><button class="at-back" data-back aria-label="Back to the list">‹</button><div><h3>${esc(p[0])}</h3>
+      <p class="at-meta">${KIND[p[3]]} · ${SURE[p[4]]} · Named in ${p[5].length} verse${p[5].length === 1 ? '' : 's'}</p></div></div>
+      <div class="at-verses">${[...groups].map(([b, ns]) => `<div class="at-book"><b>${b === 'here' ? 'In ' + BOOKS[r.b].name + ' ' + r.c : BOOKS[b].name}</b>${ns.map(btn).join('')}</div>`).join('')}</div>
+      <p class="at-credit"><a href="https://www.openbible.info/geo/ancient/${p[6]}" target="_blank" rel="noopener">About this place on OpenBible.info</a></p>`;
+    return;
+  }
+  const q = AT.q.trim().toLowerCase();
+  const list = q ? AT.data.map((p, i) => i).filter(i => AT.data[i][0].toLowerCase().includes(q))
+    .sort((a, b) => (AT.data[b][0].toLowerCase().startsWith(q) - AT.data[a][0].toLowerCase().startsWith(q)) || AT.data[b][5].length - AT.data[a][5].length).slice(0, 40) : AT.focus;
+  const where = r.vs ? refLabel(r.b, r.c, r.vs) : `${BOOKS[r.b].name} ${r.c}`;
+  const head = q ? (list.length ? `Places matching “${esc(AT.q.trim())}”` : `No place called “${esc(AT.q.trim())}”`)
+    : list.length ? `${list.length} place${list.length === 1 ? '' : 's'} in ${where}` : `No places are named in ${where}`;
+  el.innerHTML = `<form class="at-find" role="search"><input id="atQ" type="search" placeholder="Find a place" autocomplete="off" enterkeyhint="search" value="${esc(AT.q)}"></form>
+    <p class="at-count">${head}</p>
+    <div class="at-chips">${list.map(i => `<button data-i="${i}">${esc(nameOf(i, list))}</button>`).join('')}</div>
+    ${r.vs && !q ? `<button class="at-more" data-chapter>All of ${BOOKS[r.b].name} ${r.c}</button>` : ''}
+    <p class="at-legend"><span class="k1"></span>Location likely <span class="k0"></span>Uncertain</p>
+    <p class="at-credit">Places from <a href="https://www.openbible.info/geo/" target="_blank" rel="noopener">OpenBible.info</a> (CC BY 4.0) · Map from Natural Earth</p>`;
+}
+const LANDS = new Set(['Syria', 'Pisidia', 'Galatia', 'Asia', 'Macedonia', 'Achaia', 'Judea', 'Samaria', 'Galilee', 'Egypt', 'Moab', 'Edom', 'Phoenicia',
+  'Cilicia', 'Lycaonia', 'Phrygia', 'Pamphylia', 'Mesopotamia', 'Assyria', 'Gilead', 'Bashan', 'Ammonites', 'Philistia', 'Judah', 'Benjamin', 'Ephraim', 'Manasseh',
+  'Zebulun', 'Naphtali', 'Asher', 'Issachar', 'Dan', 'Simeon', 'Reuben', 'Gad', 'Media', 'Persia', 'Elam', 'Crete', 'Cyprus', 'Arabia', 'Ethiopia', 'Libya', 'Italy']);
+function nameOf(i, list) {
+  const p = AT.data[i], known = { 'ae41ab4': 'Antioch of Syria', 'a6c704a': 'Pisidian Antioch' }[p[6].split('/')[0]];
+  if (known) return known;
+  if (!list || list.filter(j => AT.data[j][0] === p[0]).length < 2) return p[0];
+  let best = null, bd = Infinity;
+  AT.data.forEach((q, j) => { if (!LANDS.has(q[0]) || q[0] === p[0]) return; const d = (q[1] - p[1]) ** 2 + (q[2] - p[2]) ** 2; if (d < bd) { bd = d; best = q[0]; } });
+  return best ? `${p[0]} (${best})` : p[0];
+}
+function atlasPick(i) {
+  AT.sel = i; atlasPanel();
+  const [px, py] = P(i), m = 70;
+  const sx = (px - AT.cx) * AT.s + AT.w / 2, sy = (py - AT.cy) * AT.s + AT.h / 2;
+  if (AT.focus.includes(i) && sx > m && sx < AT.w - m && sy > m && sy < AT.h - m) atlasDraw(); // already in view
+  else flyTo({ cx: px, cy: py, s: Math.max(AT.s, 160) });
+}
+$('atlasPanel').addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.i) return atlasPick(+t.dataset.i);
+  if ('back' in t.dataset) { AT.sel = -1; atlasPanel(); return atlasFit(); }
+  if ('chapter' in t.dataset) { openAtlas(); return; }
+  if (t.dataset.n) { const n = +t.dataset.n; closeSheets(); goTo(Math.floor(n / 1e6), Math.floor(n / 1000) % 1000, n % 1000, S.pos.t, 'pulse'); }
+});
+$('atlasPanel').addEventListener('input', e => { if (e.target.id !== 'atQ') return; AT.q = e.target.value; const pos = e.target.selectionStart; atlasPanel(); const f = $('atQ'); f.focus(); f.setSelectionRange(pos, pos); });
+$('atlasPanel').addEventListener('submit', e => { e.preventDefault(); const b = $('atlasPanel').querySelector('.at-chips button'); if (b) { $('atQ').blur(); atlasPick(+b.dataset.i); } });
+$('atlasAll').onclick = () => { AT.all = !AT.all; $('atlasAll').setAttribute('aria-pressed', AT.all); atlasDraw(); };
+$('azIn').onclick = () => flyTo({ cx: AT.cx, cy: AT.cy, s: AT.s * 2 });
+$('azOut').onclick = () => flyTo({ cx: AT.cx, cy: AT.cy, s: AT.s / 2 });
+$('azFit').onclick = () => atlasFit();
+new ResizeObserver(() => { if (!$('atlas').hidden && AT.map) atlasSize(); }).observe($('atlasCv').parentElement);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (AT.map) { atlasColours(); atlasDraw(); } });
+/* ---- gestures: drag to pan, pinch or wheel to zoom, tap a place */
+{
+  const cv = $('atlasCv'), pts = new Map(); let start = null, moved = 0, pinch = null;
+  const zoomAt = (f, mx, my) => {
+    const ns = Math.min(4000, Math.max(sMin(), AT.s * f)), k = 1 / AT.s - 1 / ns;
+    AT.cx += (mx - AT.w / 2) * k; AT.cy += (my - AT.h / 2) * k; AT.s = ns; clampView(); atlasDraw();
+  };
+  const local = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  cv.addEventListener('pointerdown', e => {
+    cancelAnimationFrame(flyRaf); cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, local(e));
+    if (pts.size === 1) { start = { t: Date.now(), p: local(e) }; moved = 0; }
+    if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); }
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId) || !AT.map) return;
+    const prev = pts.get(e.pointerId), now = local(e); pts.set(e.pointerId, now);
+    if (pts.size === 1) {
+      moved += Math.hypot(now[0] - prev[0], now[1] - prev[1]);
+      AT.cx -= (now[0] - prev[0]) / AT.s; AT.cy -= (now[1] - prev[1]) / AT.s; clampView(); atlasDraw();
+    } else if (pts.size === 2) {
+      moved = 99; const [a, b] = [...pts.values()], dist = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      if (pinch) zoomAt(dist / pinch, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); pinch = dist;
+    }
+  });
+  const up = e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.delete(e.pointerId); if (pts.size < 2) pinch = null;
+    if (pts.size || !start) return;
+    if (moved < 8 && Date.now() - start.t < 500 && AT.hits) {
+      const [mx, my] = start.p, h = AT.hits.filter(([, b]) => mx >= b[0] && mx <= b[2] && my >= b[1] && my <= b[3]);
+      if (h.length) atlasPick(h[h.length - 1][0]);
+    }
+    start = null;
+  };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  cv.addEventListener('wheel', e => { e.preventDefault(); const [mx, my] = local(e); zoomAt(Math.exp(-e.deltaY * 0.0018), mx, my); }, { passive: false });
+  cv.addEventListener('dblclick', e => { const [mx, my] = local(e); zoomAt(2, mx, my); });
+}
 
 /* ================= Relayout ================= */
 let relayoutTimer;

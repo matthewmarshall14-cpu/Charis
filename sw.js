@@ -1,7 +1,7 @@
 // Offline support: keeps the app and the built-in translations on the phone.
-const CACHE = 'charis-v25';
+const CACHE = 'charis-v26';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'books.js', 'manifest.webmanifest',
-  'icons/icon-192.png', 'icons/icon-512.png', 'data/bsb.json', 'data/para.json',
+  'icons/icon-192.png', 'icons/icon-512.png', 'data/bsb.json', 'data/para.json', 'data/atlas.json', 'data/atlas-map.json',
   'fonts/title/allura.woff2', 'fonts/title/josefin-sans.woff2'];
 
 self.addEventListener('install', e => {

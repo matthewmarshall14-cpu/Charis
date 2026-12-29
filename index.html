@@ -80,6 +80,7 @@
   <div class="vb-ref" id="vbRef"></div>
   <div class="swatches" id="swatches"></div>
   <div class="vb-actions">
+    <button id="vbMap" hidden>Map</button>
     <button id="vbOrig">Greek</button>
     <button id="vbNote">Note</button>
     <button id="vbMark">Bookmark</button>
@@ -113,12 +114,16 @@
   <div class="sheet-body" id="searchBody"></div>
 </section>
 
-<section class="sheet atlas" id="atlas" hidden aria-label="Bible Atlas">
-  <div class="sheet-head"><h2 id="atlasTitle">Atlas</h2>
-    <a class="icon" id="atlasOut" target="_blank" rel="noopener" aria-label="Open the Atlas in the browser"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5H5V6h5"/></svg></a>
+<section class="sheet atlas" id="atlas" hidden aria-label="Atlas">
+  <div class="sheet-head"><h2><span class="at-kicker">Atlas</span> <span id="atlasTitle"></span></h2>
+    <button class="pill" id="atlasAll" aria-pressed="false">All places</button>
     <button class="icon" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-  <div class="atlas-body"><p class="atlas-wait" id="atlasMsg">Opening the Atlas…</p><iframe id="atlasFrame" title="Anselm Project Bible Atlas" allow="fullscreen"></iframe></div>
-  <p class="atlas-by">Map by the <a href="https://www.anselm-project.com/atlas/" target="_blank" rel="noopener">Anselm Project</a></p>
+  <div class="at-wrap">
+    <div class="at-map"><canvas id="atlasCv" aria-label="Map of the places named in this chapter"></canvas>
+      <div class="at-zoom"><button id="azIn" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button id="azOut" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button><button id="azFit" aria-label="Show the places of this passage"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div>
+    </div>
+    <div class="at-panel" id="atlasPanel"></div>
+  </div>
 </section>
 
 <section class="sheet" id="orig" hidden aria-label="Hebrew and Greek">
