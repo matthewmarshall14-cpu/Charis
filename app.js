@@ -1652,7 +1652,8 @@ function atlasPanel(keep) {
     if (mine.length) groups.set('here', mine);
     p[5].forEach(n => { const b = Math.floor(n / 1e6); (groups.get(b) || groups.set(b, []).get(b)).push(n); });
     const btn = n => `<button data-n="${n}"${Math.floor(n / 1000) === here ? ' class="here"' : ''}>${Math.floor(n / 1000) % 1000}:${n % 1000}</button>`;
-    const where = p[8] === 2 ? `Debated: ${p[9]} proposed sites` : SURE[p[8]];
+    // an agreed place shows where it is today (its modern town, or the country)
+    const where = p[8] === 0 && p[11] ? esc(p[11]) : p[8] === 2 ? `Debated: ${p[9]} proposed sites` : SURE[p[8]];
     body = `<div class="at-place"><button class="at-back" data-back aria-label="Back">‹</button><div><h3>${esc(nameOf(AT.sel))}</h3>
       ${p[10] ? `<p class="at-fact">${esc(p[10])}</p>` : ''}</div></div>
       <dl class="at-facts"><div><dt>Type</dt><dd>${esc(p[7])}</dd></div><div><dt>Location</dt><dd>${where}</dd></div>

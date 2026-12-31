@@ -86,8 +86,49 @@ for line in open(os.path.join(geo, 'data', 'ancient.jsonl'), encoding='utf8'):
     if not fact and modern and modern.lower() != name.lower() and len(modern) < 80 and top >= 100:
         fact = f'Usually identified with {modern}.' if status in (0, 1) else f'One proposed site is {modern}.'
     places.append([name, round(lon, 4), round(lat, 4), KIND.get(t, 'site'), sure, vs, r['url_slug'], type_label(t, name), status,
-                   proposals, fact])
+                   proposals, fact, modern])
     raw[r['url_slug']] = r
+
+# Where an agreed place is today: the modern town it lies in or near, or the country, from Natural Earth.
+COUNTRY = [(shape(f['geometry']), f['properties']['NAME']) for f in
+           json.load(open(os.path.join(ne, 'ne_10m_admin_0_countries.geojson'), encoding='utf8'))['features']]
+TOWNS = [(f['properties']['longitude'], f['properties']['latitude'], f['properties']['nameascii'] or f['properties']['name'], f['properties']['pop_max'])
+         for f in json.load(open(os.path.join(ne, 'ne_10m_populated_places_simple.geojson'), encoding='utf8'))['features']]
+# Modern towns beside well-known sites that Natural Earth's list leaves out, and the English names of a few it has.
+TOWNS += [(35.2023, 31.7054, 'Bethlehem', 0), (35.4444, 31.8611, 'Jericho', 0), (35.2544, 32.2211, 'Nablus', 0), (35.5312, 32.7922, 'Tiberias', 0),
+          (35.0818, 32.9281, 'Acre', 0), (27.3697, 37.9508, 'Selçuk', 0), (22.9300, 37.9386, 'Corinth', 0), (35.4956, 32.9646, 'Safed', 0),
+          (34.8917, 32.5000, 'Caesarea', 0), (35.6947, 33.2483, 'Banias', 0), (35.3017, 32.7019, 'Nazareth', 0), (34.7818, 31.2518, 'Beersheba', 0),
+          (32.4064, 34.7553, 'Paphos', 0), (33.9417, 35.1250, 'Famagusta', 0), (26.5500, 37.3100, 'Skala', 0), (35.6400, 34.1200, 'Byblos', 0),
+          (35.1939, 33.2705, 'Tyre', 0), (35.2611, 31.7717, 'Al-Eizariya', 0), (22.9444, 40.6401, 'Thessaloniki', 0), (22.2025, 40.5236, 'Veria', 0)]
+TOWN_EN = {'Al Khalil': 'Hebron', 'Saida': 'Sidon', 'Sour': 'Tyre', 'Tel Aviv-Yafo': 'Tel Aviv', 'Siracusa': 'Syracuse', 'Beer Sheva': 'Beersheba'}
+RENAME = {'N. Cyprus': 'Cyprus', 'Bosnia and Herz.': 'Bosnia and Herzegovina'}
+def country(lon, lat):
+    pt = Point(lon, lat)
+    c = next((n for g, n in COUNTRY if g.contains(pt)), None)
+    if not c:  # on the shore, just outside the coastline: the nearest country
+        g, c = min(COUNTRY, key=lambda x: x[0].distance(pt))
+        if g.distance(pt) > .15: c = None
+    if c == 'Palestine': return 'Gaza Strip' if lon < 34.6 else 'West Bank'
+    if c == 'Israel' and lon > 35.62 and 32.6 < lat < 33.35: return 'Golan Heights'
+    return RENAME.get(c, c)
+def km(a, b, c, d):
+    import math
+    return math.hypot((c - a) * 111 * math.cos(math.radians(b)), (d - b) * 111)
+PROPER = re.compile(r'^(?!another name|within|in |about|along|near|the region|around|probably|possibly)[A-Z0-9\u2019\']')
+def today(p):
+    name, lon, lat, kind, modern = p[0], p[1], p[2], p[3], p[11]
+    if name == 'Jerusalem' or km(lon, lat, 35.2316, 31.7767) < 1.6: return 'Jerusalem'
+    c = country(lon, lat)
+    if kind == 'water':
+        label = modern if modern and PROPER.match(modern) and len(modern) < 40 else None
+        return ', '.join(x for x in (label, c) if x) or None
+    if kind == 'region' or not c: return c
+    d, town = min([(km(lon, lat, x, y), TOWN_EN.get(n, n)) for x, y, n, pop in TOWNS if abs(x - lon) < .5 and abs(y - lat) < .5] or [(99, None)])
+    if town and d < 6: return f'{town}, {c}'
+    if town and d < 15: return f'Near {town}, {c}'
+    return c
+for p in places:
+    p[11] = today(p) if p[8] == 0 else None
 
 places.sort(key=lambda p: -len(p[5]))  # most-mentioned first: they win label space
 by_name, by_slug = {}, {}
@@ -195,7 +236,7 @@ for era in spec['eras']:
 json.dump({
     'credit': 'Places: OpenBible.info Bible Geocoding Data (CC BY 4.0). Borders: approximate, drawn for Charis. Coasts: Natural Earth.',
     'fields': ['name', 'lon', 'lat', 'kind', 'sure', 'verses (book*1e6+chapter*1e3+verse)', 'slug', 'type', 'status 0 agreed 1 probable 2 debated 3 uncertain',
-               'proposed sites', 'fact'],
+               'proposed sites', 'fact', 'today (agreed places)'],
     'places': places, 'journeys': journeys, 'eras': eras,
 }, open(os.path.join(out, 'data', 'atlas.json'), 'w'), separators=(',', ':'), ensure_ascii=False)
 
