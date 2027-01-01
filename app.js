@@ -634,7 +634,7 @@ function refreshChapter() {
   const C = view.C, txt = peekText(C.t, C.b, C.c); if (!txt) return;
   chapCache.delete(C.key);
   const C2 = buildChapter(C.t, C.b, C.c, txt);
-  view = { C: C2, s: Math.min(view.s, lastStart(C2)) };
+  view = { C: C2, s: Math.min(view.s, lastStart(C2)), anchor: view.anchor };
   render();
 }
 $('swatches').onclick = e => {
@@ -1838,10 +1838,12 @@ function relayout() {
   if (L && next.sig === L.sig) return;
   L = next; chapCache = new Map();
   if (!view) return;
-  const C = view.C, v = firstVerse(C, view.s);
+  // Keep to the verse the page was anchored on before: working it out afresh after each re-layout (the keyboard
+  // coming up for a note, then going down) can settle on the verse before it, a page back.
+  const C = view.C, v = view.anchor ?? firstVerse(C, view.s);
   const txt = peekText(C.t, C.b, C.c);
   const C2 = txt ? buildChapter(C.t, C.b, C.c, txt) : buildChapter(C.t, C.b, C.c, null, new Error('Reload this chapter.'));
-  view = { C: C2, s: startFor(C2, v) };
+  view = { C: C2, s: startFor(C2, v), anchor: v };
   render();
 }
 new ResizeObserver(relayoutSoon).observe(stage);
