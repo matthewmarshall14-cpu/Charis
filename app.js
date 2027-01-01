@@ -12,7 +12,7 @@ const store = {
 };
 
 const DEFAULTS = { theme: 'auto', size: 19, lead: 1.7, font: 'serif', flow: 'lines', layout: 'auto', turn: 'curl',
-  pager: true, immersive: false, menus: 'auto', drawer: 'classic', keys: { nlt: '', ab: '' }, abBibles: [] };
+  pager: true, immersive: false, red: false, menus: 'auto', drawer: 'classic', keys: { nlt: '', ab: '' }, abBibles: [] };
 const S = {
   set: Object.assign({}, DEFAULTS, store.get('settings', {})),
   ann: Object.assign({ hl: {}, notes: {}, bm: {} }, store.get('ann', {})),
@@ -160,7 +160,7 @@ function computeLayout() {
   const padTop = 46, padBot = 42;
   const cw = pw - 2 * padX, ch = Math.max(120, ph - padTop - padBot);
   return { W, H, spread, pw, ph, rects, padX, padTop, padBot, cw, ch, gap: 2 * padX,
-    sig: [W, H, spread, imm, S.set.size, S.set.lead, S.set.font, S.set.flow, fontGen, paraGen].join() };
+    sig: [W, H, spread, imm, S.set.size, S.set.lead, S.set.font, S.set.flow, S.set.red, fontGen, paraGen, redGen].join() };
 }
 
 /* ================= Chapters → pages ================= */
@@ -197,14 +197,69 @@ function paraStarts(t, b, c, txt) {
   if (tr.local) { if (!paraData) { loadParas(); return null; } const a = paraData[tr.id]?.[b]?.[c - 1]; return a ? new Set(a) : null; }
   return txt.paras ? new Set(txt.paras) : null;
 }
+/* ---- Words of Jesus in red. KJV and ASV: exact ranges, from the KJV's red-letter edition. Translations with
+   quotation marks: the quotations in the verses where he speaks; where others speak in the same verse too,
+   the KJV's words for each speaker decide which quotation is his. */
+let RED = null, redLoading = null, redGen = 0;
+function redData() {
+  return redLoading ||= fetch('data/red.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(d => { RED = d; redGen++; relayoutSoon(); }).catch(() => { redLoading = null; });
+}
+const redWords = s => (s.toLowerCase().replace(/[’']/g, '').match(/[a-z]{4,}/g) || []);
+// For one chapter: verse number -> ranges [start, end) of his words in that verse's text.
+function redRanges(t, b, c, verses) {
+  if (!S.set.red || b < 39) return null;
+  if (!RED) { redData(); return null; }
+  const out = {}, exact = RED[t];
+  if (exact) { verses.forEach((tx, i) => { const r = exact[`${b}.${c}.${i + 1}`]; if (r && tx) out[i + 1] = r; }); return out; }
+  let open = false, redQ = false; // a quotation still open from the verse before, and whether it is his
+  verses.forEach((tx, i) => {
+    const cue = tx && RED.cue[`${b}.${c}.${i + 1}`];
+    if (!cue) { open = false; return; }
+    const [his, rest] = cue.map(a => new Set(a)), rg = [];
+    const SAYS = '(said|says|asked|asks|answered|replied|told|declared|added|continued|called|cried|spoke)';
+    const mine = (q, before, after) => {
+      let h = 0, o = 0; for (const w of redWords(q)) { if (his.has(w)) h++; if (rest.has(w)) o++; }
+      if (h !== o) return h > o;
+      if (!rest.size) return true;
+      // the same words both ways: whoever the verse names as speaking, before or after the quotation
+      return new RegExp(`\\b(jesus|he|the lord)\\b[^“”.]{0,40}\\b${SAYS}\\b[^“”]*$`, 'i').test(before)
+        || new RegExp(`^[\\s,]*(jesus|he|the lord)\\s+${SAYS}`, 'i').test(after);
+    };
+    let start = open ? 0 : -1, last = 0, seen = open;
+    for (let k = 0; k < tx.length; k++) {
+      const ch = tx[k];
+      if (ch === '“' && start < 0) { start = k; seen = true; }
+      else if (ch === '”' && start >= 0) {
+        const q = tx.slice(start, k + 1);
+        if (start === 0 && open ? redQ : mine(q, tx.slice(last, start), tx.slice(k + 1))) rg.push([start, k + 1]);
+        last = k + 1; start = -1;
+      }
+    }
+    if (start >= 0) { // a quotation running on into the next verse
+      const q = tx.slice(start), his2 = start === 0 && open ? redQ : mine(q, tx.slice(last, start), '');
+      if (his2) rg.push([start, tx.length]);
+      open = true; redQ = his2;
+    } else open = false;
+    if (!seen) rg.push([0, tx.length]); // no quotation marks at all: the verse is his speech
+    if (rg.length) out[i + 1] = rg;
+  });
+  return out;
+}
+function redHTML(tx, rg) {
+  if (!rg) return esc(tx);
+  let h = '', at = 0;
+  for (const [a, e] of rg) { h += esc(tx.slice(at, a)) + `<span class="wj">${esc(tx.slice(a, e))}</span>`; at = e; }
+  return h + esc(tx.slice(at));
+}
 function chapterHTML(t, b, c, txt) {
-  const bk = BOOKS[b];
+  const bk = BOOKS[b], red = redRanges(t, b, c, txt.verses);
   let h = (c === 1 ? titleHTML(b) : '') + `<div class="ch-head"><span class="bk">${esc(bk.name)} ${c}</span></div>`;
   const spans = txt.verses.map((tx, i) => {
     if (!tx) return '';
     const v = i + 1, k = `${b}.${c}.${v}`, hl = S.ann.hl[k];
     const mk = (S.ann.notes[k] ? `<span class="mk" data-note="${k}">${ICON_NOTE}</span>` : '') + (S.ann.bm[k] ? `<span class="mk bm">${ICON_BM}</span>` : '');
-    return `<span class="v${hl ? ' hl-' + hl.c : ''}" data-v="${v}"><sup>${v}</sup>${esc(tx)}${mk}</span>${S.set.flow === 'para' ? ' ' : ''}`;
+    return `<span class="v${hl ? ' hl-' + hl.c : ''}" data-v="${v}"><sup>${v}</sup>${red ? redHTML(tx, red[v]) : esc(tx)}${mk}</span>${S.set.flow === 'para' ? ' ' : ''}`;
   });
   if (S.set.flow === 'para') {
     // One <p> per paragraph of the translation; without paragraph data, the chapter is one paragraph.
@@ -948,7 +1003,7 @@ $('menuMode').onclick = () => { S.set.menus = menusDark() ? 'light' : 'dark'; sa
 function fillSettings() {
   $('sTheme').value = S.set.theme; $('sMenus').value = S.set.menus; $('sDrawer').value = S.set.drawer; $('sSize').value = S.set.size; $('sLead').value = S.set.lead;
   renderFonts(); $('sFlow').value = S.set.flow; $('sLayout').value = S.set.layout; $('sTurn').value = S.set.turn;
-  $('sPager').checked = S.set.pager; $('sImm').checked = S.set.immersive;
+  $('sPager').checked = S.set.pager; $('sRed').checked = S.set.red; $('sImm').checked = S.set.immersive;
   $('kNlt').value = S.set.keys.nlt; $('kAb').value = S.set.keys.ab;
   renderAb();
 }
@@ -957,6 +1012,7 @@ const bindSet = (id, k, num) => $(id).addEventListener('input', () => {
 });
 bindSet('sTheme', 'theme'); bindSet('sMenus', 'menus'); bindSet('sDrawer', 'drawer'); bindSet('sSize', 'size', 1); bindSet('sLead', 'lead', 1);
 bindSet('sFlow', 'flow'); bindSet('sLayout', 'layout'); bindSet('sTurn', 'turn');
+$('sRed').addEventListener('change', () => { S.set.red = $('sRed').checked; saveSet(); relayoutSoon(); });
 for (const [id, k] of [['sPager', 'pager'], ['sImm', 'immersive']])
   $(id).addEventListener('change', () => { S.set[k] = $(id).checked; saveSet(); applyChrome(); if (k === 'immersive' && S.set.immersive) enterFullscreen(true); });
 // Which bars are on screen. The stage is resized by the layout, and the ResizeObserver repaginates it.
